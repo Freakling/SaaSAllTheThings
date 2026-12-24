@@ -43,7 +43,7 @@ For a significant decision, the Recommendation section ends with a summary the a
 - references;
 - review or supersession triggers.
 
-The researcher never writes the ADR and never marks it accepted. The architect session writes it from the summary (`architect.md` › Record), and sets `accepted` only when the human says so.
+The researcher never writes the ADR and never marks it accepted. The architect session writes it from the summary (`architect.md` › Record), and it is accepted only as `rules.md` › Who decides says.
 
 ## Architecture recommendation checklist
 For an architecture question, the note covers:

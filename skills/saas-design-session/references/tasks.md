@@ -13,7 +13,8 @@ Read this before adding or editing an item.
 ```
 
 - **Heading.** It reads `ID · title · status · size · owner`, and a bug adds `· high|med|low`. New IDs (`T<n>`, `B<n>`, `R<n>`) come from the `Next IDs` line, which you then bump. If the line has no `R` counter yet, add `· R1`. IDs are never reused.
-- **Status.** `todo`, `in-progress YYYY-MM-DD` (the claim date) or `done`. "Ready" isn't stored: a `todo` item is ready when everything in `Depends on` is `done`.
+- **Status.** `proposed`, `todo`, `in-progress YYYY-MM-DD` (the claim date) or `done`. "Ready" isn't stored: a `todo` item is ready when everything in `Depends on` is `done`.
+  - `proposed` is an item the assistant filed by itself. No procedure picks, claims or builds it, an item that depends on it waits, and it counts as not built. It becomes `todo` when the human approves it in a summary (`procedures/design.md` › Summary and approval). `rules.md` › Doing the work says which items are filed `proposed`.
 - **Size.**
   - `XS`: a single value, label, config line, copy change or comment; no logic changed, no tests needed.
   - `S`: 1-2 files, a setting, text, or a clear bug.
@@ -26,7 +27,7 @@ Read this before adding or editing an item.
 - **`Touches`.** The files expected to change. Mark new files `(new)`, and contract or schema fields `(+field)`.
 - **`Done when`.** 1-3 observable outcomes, each tagged `(test)`, `(check)` or `(demo)` (see `rules.md` › Doing the work). Naming `Q<n>` means an open question gates the real behaviour.
 - **`PRD:`.** The heading(s) the item implements, or `none` for items that aren't about the product (foundation, infrastructure, tooling).
-- **`Stories:`.** The user stories the item serves (`US-2, US-5`, from `product/user-stories.md`), or `none` for foundation, tooling and infrastructure, which change nothing a user does. A feature item names at least one; one with no story yet gets one drafted before it is built (`procedures/design.md` › User stories). A bug names the story whose behaviour it restores, or `none`. A research item has no `Stories:` line.
+- **`Stories:`.** The user stories the item serves (`US-2, US-5`, from `product/user-stories.md`), or `none` for foundation, tooling and infrastructure, which change nothing a user does. A feature item names at least one; one with no story yet gets one drafted before it is built (`procedures/design.md` › User stories). A bug names the story whose behaviour it restores, or `none`, and its `PRD:` the heading that states that behaviour, or `none`. A research item has no `Stories:` line.
 - **`ADR:`** (optional). The ADR the item implements or depends on.
 - **`UI:`** (optional). `product/ui/<screen>.md`, the screen spec, for an item that builds or changes a screen (`procedures/ui-design.md`). The item builds to the spec and names its elements as the spec does. A `UI:` item sized `L` or `XL` is split per screen.
 - **`Prototype:`** (optional). `proto/<name>`, the prototype the item came from (`procedures/prototype.md` › Harvest). The item is built from main to its own `Done when` and to the reference architecture, like any other; while the branch exists, the builder reads the prototype's diff against main as a reference (`procedures/build.md`, step 1). The line stays once the branch is deleted.
@@ -52,4 +53,4 @@ Read this before adding or editing an item.
     - `L`: an architecture, security or requirements comparison across several areas, with sources to reconcile.
     - `XL`: several linked areas that feed more than one decision, such as a stack choice with security, cost and migration. Split it when you can.
 - **`Note:`** (optional). An item paused partway through gets `- Note: <where it stands, what's next>`. Delete the note when the item is done.
-- **Merge conflicts.** On a merge conflict in TASKS.md, keep both sides' items, give any duplicate ID a new number from `Next IDs`, and fix references to it.
+- **Merge conflicts.** On a merge conflict in TASKS.md, keep both sides' items, give any duplicate ID a new number from `Next IDs`, and fix references to it. The renumbered item is a record change: it goes through an approved summary (`procedures/design.md` › Summary and approval), like any item you add.

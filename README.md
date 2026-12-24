@@ -225,7 +225,8 @@ The full reference is in `.satt/reference/`, one topic per file; the assistant r
 ### The rules, briefly
 The full rules are in `.satt/rules.md`, and the assistant reads them every session.
 - **You decide the product.** The assistant offers options and a recommendation, never answers an open question itself, and marks undecided values `PLACEHOLDER`.
-- **Nothing is written until you approve a summary of it.** A session holds your answers in the conversation, then shows every file, line, item, story and ADR status it will write; a message that changes the scope re-opens the options. An ADR is accepted by your approval of the summary that lists it.
+- **Nothing is written until you approve a summary of it.** A session holds your answers in the conversation, then shows every file, line, item, story and ADR status it will write; a message that changes the scope re-opens the options. An ADR is accepted by your approval of the summary that lists it. The approval is tied to the lines shown, and the commit refuses record lines no approval covers.
+- **What the assistant files by itself is `proposed`,** and nothing builds it until you approve it. The one exception is a bug that restores what the PRD or a confirmed story already states (`[records] bugs` in `tools/check.cfg`).
 - **The framework decides the architecture.** A build that can't comply stops and asks; deviations are ADRs you accept.
 - **Each fact lives in one place,** and is updated in the same change that makes it untrue.
 - **Done means the check passes,** and the work is committed only with your approval.

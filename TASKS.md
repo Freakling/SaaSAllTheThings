@@ -4,9 +4,16 @@ This is SaaSAllTheThings' own work queue, for developing the framework itself. I
 
 Item format: `framework/.satt/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T64 · B4 · R1
+**Next IDs:** T65 · B4 · R1
 
 ## Queue
+
+### T64 · Items the assistant files are `proposed`, and the procedures write records through the approved summary · done · M · agent
+- Touches: framework/.satt/rules.md, framework/.satt/tasks.md, framework/.satt/research-domain.md, framework/.satt/procedures/ (acceptance, align, architect, assess, build, design, drift-reset, feedback, integrate, next-task, prototype, prune, research, review, roadmap, security, tenant, ui-design).md, framework/.claude/agents/*.md, skills/saas-design-session/, ONBOARDING.md, README.md, selftest.sh, CHANGELOG.md, TASKS.md
+- Done when: an item the assistant files by itself is `proposed` and no procedure picks it, with the bugs rule and its setting (check) · every procedure that writes records from a conversation registers a summary, shows its lines and waits for the approval (check) · the selftest passes (check)
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development T373
 
 ### T63 · A commit gate for records and the director's approval · done · L · agent
 - Touches: framework/tools/records.sh (new), framework/.githooks/pre-commit, framework/.githooks/commit-msg (new), framework/.claude/hooks/record-approval.sh (new), framework/.claude/hooks/record-watch.sh (new), framework/.claude/hooks/record-paths.sh (new), framework/.claude/hooks/guard-authority.sh, framework/.claude/hooks/guard-commands.sh, framework/.claude/settings.json, framework/tools/setup-clone.sh, framework/.satt/rules.md, skills/saas-design-session/references/rules.md, project/tools/check.cfg, examples/order-desk/tools/check.cfg, selftest.sh, README.md, ONBOARDING.md, PRIVACY.md, CHANGELOG.md, TASKS.md

@@ -443,7 +443,7 @@ _ap_ptr_d='Write nothing until the director approves a summary of all of it (`de
 _ap_ptr_o='Write nothing until the human approves a summary of all of it (`.satt/procedures/design.md` '"$_ap_tail"
 _ap_ptr_s='Write nothing until the human (in a workshop, the room) approves a summary of all of it (`.satt/procedures/design.md` '"$_ap_tail"
 _ap_room='A one-to-one session holds its decisions, stories, open questions, actions and ADR drafts in the conversation, shows them as the summary, and writes the notes file after the human approves it. In a live group workshop the scribe still confirms each decision aloud as the room moves on, and the read-back at the end is the summary the room approves; the notes file is written from it.'
-_ap_adr='- **Only the director accepts an ADR.** An ADR is accepted only by the director'"$_ap_q"'s approval of the summary that lists it. The summary names each ADR with its status, and `architect.md` writes the ADR, its exceptions, the TASKS.md items, the AGENTS.md lines and the compliance mapping rows only after that approval. In Claude Code the hook still asks the director to confirm an edit that sets `Status: accepted`.'
+_ap_adr='- **Only the director accepts an ADR.** An ADR is accepted only by the director'"$_ap_q"'s approval of the summary that lists it. The summary names each ADR with its status, and `architect.md` writes the ADR, its exceptions, the TASKS.md items, the AGENTS.md lines and the compliance mapping rows only after that approval. A `proposed` ADR is a draft, free to write, change and delete for the commit gate; any other ADR is a record, so accepting, changing or removing one needs an approval of those lines. In Claude Code the hook still asks the director to confirm an edit that sets `Status: accepted`.'
 _ap_rules="$satt/rules.md"
 _ap_dm="$satt/procedures/design.md"
 _ap_call="$(grep -n '^- \*\*A product call\*\* is anything a user or customer would notice' "$_ap_rules" | cut -d: -f1)"
@@ -460,19 +460,22 @@ _ap_rec="$(grep -n '^## Record each decision in one change$' "$_ap_dm" | cut -d:
   || wired="$wired design.md(Summary and approval between For each question and Record)"
 grep -qF 'Hold the answer in the conversation: nothing is recorded yet, and an answered part is not recorded by itself.' "$_ap_dm" \
   && ! grep -qF 'record only that part' "$_ap_dm" || wired="$wired design.md(the wait holds the answers)"
-grep -qF 'Nothing is written before the human approves it.' "$_ap_dm" && grep -qF 'Approve this summary, or tell me what to change?' "$_ap_dm" \
-  && grep -qF 'Only a yes to the summary as shown approves it.' "$_ap_dm" \
+grep -qF 'Nothing is written before the human approves it.' "$_ap_dm" && grep -qF 'Approve this summary (S<n>), or tell me what to change?' "$_ap_dm" \
+  && grep -qF 'An earlier summary is not approved by a later word.' "$_ap_dm" \
   && grep -qF 'each user story with its ID and its Confirmed date, or `unconfirmed`;' "$_ap_dm" \
   && grep -qF 'each ADR with the status it will be written with;' "$_ap_dm" || wired="$wired design.md(the summary's list)"
-grep -qF 'Write everything the approved summary lists and commit it as one change, `docs: <summary>`' "$_ap_dm" \
+grep -qF 'Write everything the approved summary lists, stage it, and commit it at once as one change, `docs: <summary>`' "$_ap_dm" \
   && grep -qF 'The approval of the summary is the approval to commit (`rules.md` › Git and Azure).' "$_ap_dm" || wired="$wired design.md(Finish)"
-[ "$(grep -cF "$_ap_ptr" "$_ap_dm")" -ge 2 ] && grep -qF 'each ADR the architecture step leads to' "$_ap_dm" \
+_ap_ptr2='Write nothing until the human approves a summary of all of it, registered, shown and approved as'
+_ap_ptr2_d='Write nothing until the director approves a summary of all of it, registered, shown and approved as'
+[ "$(grep -cF "$_ap_ptr2" "$_ap_dm")" -ge 2 ] && grep -qF 'each ADR the architecture step leads to' "$_ap_dm" \
   || wired="$wired design.md(pointers in the validation and the harvest)"
-for _ap_f in research.md next-task.md architect.md integrate.md assess.md acceptance.md feedback.md align.md roadmap.md; do
-  grep -qF "$_ap_ptr" "$satt/procedures/$_ap_f" || wired="$wired $_ap_f(pointer)"
+for _ap_f in research.md architect.md integrate.md assess.md acceptance.md feedback.md align.md roadmap.md security.md tenant.md; do
+  grep -qF "$_ap_ptr2" "$satt/procedures/$_ap_f" || wired="$wired $_ap_f(pointer)"
 done
+grep -qF "$_ap_ptr" "$satt/procedures/next-task.md" || wired="$wired next-task.md(pointer)"
 for _ap_f in ui-design.md drift-reset.md; do
-  grep -qF "$_ap_ptr_d" "$satt/procedures/$_ap_f" || wired="$wired $_ap_f(pointer)"
+  grep -qF "$_ap_ptr2_d" "$satt/procedures/$_ap_f" || wired="$wired $_ap_f(pointer)"
 done
 grep -qF 'Hold the note and the item in the conversation.' "$satt/procedures/research.md" || wired="$wired research.md(holds the note and the item)"
 grep -qF 'A product decision: the summary lists its records, as `design.md` lists them.' "$satt/procedures/next-task.md" \
@@ -492,7 +495,7 @@ grep -qF 'the ADR drafts with the status each will be written with' "$satt/proce
   || wired="$wired assess.md(the summary's list)"
 ! grep -qF 'straight away' "$satt/procedures/feedback.md" || wired="$wired feedback.md(straight away)"
 grep -qF 'Inside a session the fixes join its summary; during onboarding they are approved at `ONBOARDING.md` › 10' "$satt/procedures/align.md"   && ! grep -qF 'If any are missing, rerun the installer.' "$satt/procedures/align.md" || wired="$wired align.md(the fixes join the summary)"
-[ "$(grep -cF "$_ap_ptr_d" "$satt/procedures/drift-reset.md")" -ge 2 ] && grep -q '^## Summary and approval$' "$satt/procedures/drift-reset.md" \
+[ "$(grep -cF "$_ap_ptr2_d" "$satt/procedures/drift-reset.md")" -ge 2 ] && grep -q '^## Summary and approval$' "$satt/procedures/drift-reset.md" \
   && grep -qF 'the design diff' "$satt/procedures/drift-reset.md" \
   && grep -qF 'Commit the reset folder and the records as one change, `docs: drift reset YYYY-MM-DD`' "$satt/procedures/drift-reset.md" \
   || wired="$wired drift-reset.md(the summary, the postmortem's and one commit)"
@@ -509,6 +512,66 @@ _ap_sum="$(grep -n '^### Summary and approval$' "$src/ONBOARDING.md" | cut -d: -
 grep -q 'once the director approves a summary of them' "$src/framework/.claude/skills/design/SKILL.md" || wired="$wired skills/design/SKILL.md(description)"
 [ -z "$wired" ] && ok "nothing is written until the human approves a summary: the rule, the ADR sentence, design.md's Summary and approval, and the pointer in each procedure that records from a conversation" \
   || bad "the approval of a summary isn't wired into:$wired"
+# Proposed items and the records rules (Director-Driven-Development T373): the status exists, nothing picks it, the bugs
+# rule and the message rules are in rules.md once, every procedure that files a bug from what it finds points at the
+# bugs rule, and the check.cfg seed and onboarding carry [records] bugs.
+wired=""
+grep -q '^- \*\*Status\.\*\* `proposed`, `todo`, `in-progress YYYY-MM-DD`' "$satt/tasks.md" && grep -q 'an item that depends on it waits' "$satt/tasks.md" || wired="$wired tasks.md"
+grep -q '^- \*\*The bugs rule\.\*\*' "$satt/rules.md" && grep -q '`\[records\] bugs`' "$satt/rules.md" \
+  && grep -q '^- \*\*A message is not an approval\.\*\*' "$satt/rules.md" && grep -q 'left unanswered is no answer' "$satt/rules.md" \
+  && grep -q 'Neither ever authorises writing a decision' "$satt/rules.md" && grep -q 'An item you file yourself is `proposed`' "$satt/rules.md" || wired="$wired rules.md"
+[ "$(grep -rh '\*\*The bugs rule\.\*\*' "$satt" | wc -l | tr -d ' ')" = 1 ] || wired="$wired the bugs rule(not in one place)"
+grep -q 'A `proposed` item is never a candidate' "$satt/procedures/next-task.md" && grep -q 'filed `proposed`' "$satt/procedures/next-task.md" \
+  && grep -q 'every `proposed` item the run filed' "$satt/procedures/next-task.md" || wired="$wired next-task.md"
+grep -q 'a `proposed` item becomes `todo`' "$satt/procedures/design.md" || wired="$wired design.md"
+for _p in review research tenant security; do
+  grep -q '`proposed`' "$satt/procedures/$_p.md" || wired="$wired $_p.md"
+done
+for _p in ui-design acceptance feedback tenant security; do
+  grep -q 'the bugs rule' "$satt/procedures/$_p.md" || wired="$wired $_p.md(the bugs rule)"
+done
+grep -q '^bugs = cited$' "$src/project/tools/check.cfg" && grep -q '`\[records\] bugs`' "$src/ONBOARDING.md" || wired="$wired check.cfg/ONBOARDING.md"
+[ -z "$wired" ] && ok "the proposed status, the bugs rule, the message rules and the [records] bugs setting are wired into the rules, the procedures and onboarding" \
+  || bad "the proposed status and the records rules aren't wired into:$wired"
+
+# The procedures write records through the approved summary (Director-Driven-Development T373): design.md holds the
+# steps once (register, show word for word with the id, only a recorded approval, commit after it), the other
+# procedures point there, none still asks for a yes to an unregistered summary, next-task.md commits a decision's
+# records before the rebuild and takes the final report from records.sh report, build.md and the agents say a subagent
+# reports record text and never writes it, and the changelog keeps the upgrade points.
+wired=""
+_dd="$satt/procedures/design.md"
+grep -q '^2\. \*\*Register it\.\*\*' "$_dd" && grep -qF 'bash tools/records.sh summary <file>' "$_dd" \
+  && grep -q '^3\. \*\*Show it\.\*\*' "$_dd" && grep -qF 'word for word, with the id' "$_dd" \
+  && grep -q '^4\. \*\*Only a recorded approval counts\.\*\*' "$_dd" && grep -qF 'bash tools/records.sh approve <id>' "$_dd" \
+  && grep -qF 'Write these only after the approval is recorded' "$_dd" && grep -qF 'bash tools/records.sh trailer' "$_dd" \
+  && grep -qF 'Never change a summary to match what was written' "$_dd" || wired="$wired design.md"
+for _p in "$satt"/procedures/*.md; do
+  grep -qF 'Approve this summary, or tell me' "$_p" && wired="$wired ${_p##*/}(asks without registering)"
+  case "${_p##*/}" in next-task.md) continue ;; esac
+  grep -qF -e "$_ap_ptr" -e "$_ap_ptr_d" "$_p" && wired="$wired ${_p##*/}(an unregistered pointer)"
+done
+grep -qF 'commit its records at once, as their own commit, before the rebuild' "$satt/procedures/next-task.md" \
+  && grep -qF 'bash tools/records.sh report <the commit the run started from>' "$satt/procedures/next-task.md" || wired="$wired next-task.md"
+grep -qF 'bash tools/records.sh trailer' "$satt/procedures/architect.md" || wired="$wired architect.md(Finish)"
+grep -qF 'bash tools/records.sh summary' "$satt/rules.md" && grep -qF 'only an approval the tool recorded counts' "$satt/rules.md" \
+  && grep -qF 'carries the `Approved:` line' "$satt/rules.md" || wired="$wired rules.md"
+grep -qF 'report record text and never write it' "$satt/procedures/build.md" || wired="$wired build.md(who records)"
+grep -qF 'report record text and never write it' "$satt/rules.md" || wired="$wired rules.md(who records)"
+for _a in builder reviewer researcher; do
+  _af="$src/framework/.claude/agents/$_a.md"
+  grep -qF 'ile guard refuses a subagent' "$_af" && grep -qF 'is never approved' "$_af" && grep -q 'record text' "$_af" || wired="$wired agents/$_a.md"
+done
+grep -qF 'the commit refuses record lines no approval covers' "$src/README.md" || wired="$wired README.md"
+grep -qF '`[approval] words`' "$src/ONBOARDING.md" && grep -qF 'needs no registered summary' "$src/ONBOARDING.md" || wired="$wired ONBOARDING.md"
+grep -qF 'exist only in an installed app' "$src/skills/saas-design-session/SKILL.md" || wired="$wired saas-design-session"
+# The changelog section that holds this change, whether it is still Unreleased or already a release.
+_unrel="$(awk '/^## /{ if (hit) exit; sec = "" } { sec = sec $0 "\n" } /The procedures write records through the approved summary/{ hit = 1 } END { if (hit) printf "%s", sec }' "$src/CHANGELOG.md")"
+for _pt in '.claude/settings.json.satt-new' 'bash tools/setup-clone.sh' '`[approval]`' 'Lines already committed aren'; do
+  case "$_unrel" in *"$_pt"*) ;; *) wired="$wired CHANGELOG.md($_pt)" ;; esac
+done
+[ -z "$wired" ] && ok "the procedures write records through the approved summary, and the agents, the docs and the changelog say so" \
+  || bad "the approved summary isn't wired into:$wired"
 # The design-session skill runs in the Claude apps without subagents, so it leaves the research procedure out and says so.
 if [ ! -e "$src/skills/saas-design-session/references/procedures/research.md" ] && [ ! -e "$src/skills/saas-design-session/references/research-domain.md" ] \
     && grep -q 'research assistant' "$src/skills/saas-design-session/SKILL.md"; then
