@@ -203,8 +203,8 @@ your-app/
 ├── .claude/skills/             /next-task and the rest: each points to its procedure
 ├── .claude/agents/             builder (builds each item in a fresh context) · reviewer and researcher (read-only)
 ├── .claude/hooks/              runs the check's fast tier before a turn ends, for a session that changed code; blocks risky
-│                               git and Azure commands; asks you before a push to main, a tag, a release or a change of git's
-│                               settings, and before framework files change or an ADR is accepted; records your approval of a summary and stops record writes no approval
+│                               git and Azure commands; asks you before a push to main, a tag, a release, a change of git's
+│                               settings or an Azure command, and before framework files change or an ADR is accepted; records your approval of a summary and stops record writes no approval
 │                               covers; keeps out of director/ and .git; says at session start when the project
 │                               is behind the latest release and which processes outlived the shell that
 │                               started them
@@ -312,8 +312,8 @@ That is the full tier. `bash tools/check.sh --fast` runs step 1 over the whole p
 | Path | |
 |---|---|
 | `ONBOARDING.md` | what the assistant follows to install or upgrade |
-| `install.sh` | copies the files deterministically, keeps your edits, writes a manifest (`--tools claude\|none`) |
-| `framework/` | installed into each app: the tool-neutral core, plus `.claude/` for Claude Code |
+| `install.sh` | copies the files deterministically, keeps your edits, writes a manifest (`--tools claude,openclaw\|none`) |
+| `framework/` | installed into each app: the tool-neutral core, plus `.claude/` for Claude Code and `.openclaw/` for OpenClaw |
 | `project/` | seeds for the app's own files, copied only when missing |
 | `.claude-plugin/`, `skills/` | the Claude Code plugin, and the same skills for the skills CLI (`npx skills add`): `saas-all-the-things` installs, `saas-assessment` assesses an app before installing, `saas-design-session` runs design sessions and workshops anywhere |
 | `examples/order-desk/` | a small app that uses the workflow: a worked example, and the self-test's fixture |

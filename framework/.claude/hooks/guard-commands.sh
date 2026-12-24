@@ -10,7 +10,9 @@
 # other processes, but git to name the branch or tag a push, checkout or switch is about.
 #
 # A push to main, master or the remote's default branch, a tag, a GitHub release, a deploy that plainly says production and
-# a change of git's settings aren't blocked but asked: the hook answers "ask", so the director allows each one, each time.
+# a change of git's settings aren't blocked but asked: the hook answers "ask", so the director allows each one, each time. So
+# are the Azure commands and the git commands that lose changes that were a prompt of Claude Code's settings.json: here every
+# assistant whose adapter runs this guard asks before them.
 # See "what the director is asked first" below.
 #
 # It also blocks the git flags that write a file, read a file outside the repository or run a
@@ -1419,8 +1421,8 @@ block() {
 # tools/prototype.sh here says, read here with builtins only, so no process starts) is tried on this
 # machine, outside the loop (.satt/procedures/prototype.md). It deploys to no Azure environment, dev
 # included, and changes no Azure resource, so az, azd, func azure and gh workflow run (which starts a
-# pipeline) are blocked there. Elsewhere deploys stay with the human each time, through the ask rules in
-# settings.json and release.md; a prototype's commits need no approval, and that never reaches Azure.
+# pipeline) are blocked there. Elsewhere deploys stay with the human each time, through the asks below
+# and release.md; a prototype's commits need no approval, and that never reaches Azure.
 #
 # This hook only reads the command's text. A script or an allowed command (a build, a test run, bash
 # tools/check.sh) can still call az where no text guard sees it, so the procedure leaves that to the session
@@ -1482,7 +1484,8 @@ fi
 
 # --- what the director is asked first ---------------------------------------------------------------
 # A push to main, master or the remote's default branch, a tag, a GitHub release, a deploy to production and a change of git's
-# settings are the director's to allow, each time. The guard doesn't block them: it answers "ask" (the JSON at the end of this
+# settings are the director's to allow, each time, and so are the Azure commands and the git commands ask_deploy and ask_segment
+# name, reads among them (az keyvault, azd env, git restore). The guard doesn't block them: it answers "ask" (the JSON at the end of this
 # script), which Claude Code shows as its permission prompt, over any allow rule. Only the segment's own command is read, never
 # another command's arguments. What the guard can't tell (a variable for a branch, a folder that isn't there) asks too.
 ask_dir="."    # the folder the command is in, after its cd; empty when the guard can't tell
@@ -1537,7 +1540,8 @@ seg_words() {
 # ask_deploy: a deploy that plainly says production, by one of its words (prod_re): az deployment or stack ... create, az
 # functionapp, webapp and containerapp deploys, azd up, deploy and provision (the environment as an option, as AZURE_ENV_NAME
 # or from an azd env select in the same command), func azure functionapp publish, and the Az PowerShell deployment cmdlets.
-# release.md hands a production deploy to the director. A what-if, and a deploy to dev, aren't asked about here.
+# release.md hands a production deploy to the director. Any other command of the az groups below, of azd and of func azure is
+# asked about by its name, a what-if, a list and a deploy to dev included.
 ask_deploy() {
   local j=$cw c i words=" " first="" prod=0 deploy=0
   lower "${v[j]}"; c="${LC##*[/\\]}"; c="${c%.exe}"; c="${c%.cmd}"; c="${c%.bat}"
@@ -1548,7 +1552,9 @@ ask_deploy() {
     [[ $LC =~ $prod_re ]] && prod=1
     ((i > j)) || continue
     words+="$LC "
-    [[ -n $first || $LC == -* ]] || first="$LC"
+    [[ -n $first || $LC == -* ]] && continue
+    lower "${v[i-1]}"   # the value of an option az takes before its group isn't the group
+    case $c$LC in az-o|az--output|az--query|az--subscription) ;; *) lower "${v[i]}"; first="$LC" ;; esac
   done
   case $c in
     az)
@@ -1560,7 +1566,12 @@ ask_deploy() {
     func) [[ $words == *" azure functionapp publish "* ]] && deploy=1 ;;
     *) deploy=1 ;;
   esac
-  ((deploy && prod)) && ask "deploy to production"
+  if ((deploy && prod)); then ask "deploy to production"; return 0; fi
+  case $c in
+    az) case $first in deployment|functionapp|ad|role|keyvault|cosmosdb|servicebus|storage) ask "run az $first" ;; esac ;;
+    azd) [[ $words == " " ]] || ask "run azd" ;;
+    func) [[ $first == azure ]] && ask "run func azure" ;;
+  esac
   return 0
 }
 # ask_segment: follows a cd, so a relative path in a later segment is read from the folder it runs in, and adds what the
@@ -1604,13 +1615,17 @@ ask_segment() {
   for ((j++; j < m; )); do
     case ${v[j]} in
       -C) ask_cd "${v[j+1]:-}" "$dir"; dir="$ask_to"; ((j += 2)) ;;
-      -c|--git-dir|--work-tree|--namespace|--config-env|--attr-source|--super-prefix) [[ ${v[j]} == --git-dir ]] && dir=""; ((j += 2)) ;;
+      -c|--git-dir|--work-tree|--namespace|--config-env|--attr-source|--super-prefix)
+        [[ ${v[j]} == --git-dir ]] && dir=""
+        [[ ${v[j]} == -c ]] && ask "run git with a setting of its own (git -c)"
+        ((j += 2)) ;;
       --git-dir=*) dir=""; ((j++)) ;;
       -*) ((j++)) ;;
       *) break ;;
     esac
   done
   sub="${v[j]:-}"; ((j++))
+  [[ $sub == restore ]] && ((j < m)) && ask "discard changes (git restore)"
   for a in "${v[@]:j}"; do [[ $a == --help || $a == -h ]] && return 0; done
   case $sub in
     checkout|switch)
@@ -1618,7 +1633,7 @@ ask_segment() {
         a="${v[j]}"
         case $a in
           -b|-B|-c|-C|--create|--force-create|--orphan) ask_branch="${v[j+1]:-}"; break ;;
-          --) break ;;
+          --) ask "discard changes (git checkout --)"; break ;;
           -*) ;;
           *) if ask_main "$a" "${dir:-.}" || git -C "${dir:-.}" show-ref -q --verify "refs/heads/$a" 2>/dev/null; then ask_branch="$a"; fi; break ;;
         esac

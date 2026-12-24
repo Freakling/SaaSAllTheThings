@@ -6,9 +6,9 @@
 # Who decides). For those this hook doesn't block: it makes Claude Code ask the human to confirm
 # when the assistant is about to
 #   - edit a framework-owned file: .satt/, the check and its stack profiles, the records gate, the prototype script,
-#     the git hooks, or these hooks;
+#     the git hooks, these hooks, or the OpenClaw plugin, which holds copies of them;
 #   - write "Status: accepted" into an ADR in adr/.
-# In a prototype it blocks, rather than asks, an edit to the git hooks, the guard (.claude/), tools/prototype.sh,
+# In a prototype it blocks, rather than asks, an edit to the git hooks, the guard (.claude/, .openclaw/), tools/prototype.sh,
 # tools/setup-clone.sh, the scan (tools/check.sh, tools/archcheck.awk, tools/check.cfg), adr/ and .gitattributes.
 # It blocks any write into director/ at the project root, the director's own workspace, screen
 # drawings included (.satt/rules.md › Protected space).
@@ -176,7 +176,7 @@ ask() {
 root="${CLAUDE_PROJECT_DIR:-$PWD}"
 if [ -f "$root/PROTOTYPE.md" ] && [ -f "$root/.git" ]; then
   case "/$path" in
-    */.githooks/*|*/.claude/*|*/tools/prototype.sh|*/tools/setup-clone.sh|*/tools/check.sh|*/tools/archcheck.awk|*/tools/check.cfg|*/adr/*|*/.gitattributes)
+    */.githooks/*|*/.claude/*|*/.openclaw/*|*/tools/prototype.sh|*/tools/setup-clone.sh|*/tools/check.sh|*/tools/archcheck.awk|*/tools/check.cfg|*/adr/*|*/.gitattributes)
       echo "SaaSAllTheThings: blocked: in a prototype, the hooks, the guard, the scan and the files that excuse a finding stay main's, and a prototype can't change them. Make the change on main, in the main session (.satt/procedures/prototype.md)." >&2
       exit 2 ;;
   esac
@@ -184,7 +184,7 @@ fi
 
 case "/$path" in
   */.satt/state/*) exit 0 ;;
-  */.satt/*|*/tools/check.sh|*/tools/records.sh|*/tools/archcheck.awk|*/tools/cfg.sh|*/tools/setup-clone.sh|*/tools/prototype.sh|*/tools/stacks/*|*/.githooks/*|*/.claude/hooks/*)
+  */.satt/*|*/tools/check.sh|*/tools/records.sh|*/tools/archcheck.awk|*/tools/cfg.sh|*/tools/setup-clone.sh|*/tools/prototype.sh|*/tools/stacks/*|*/.githooks/*|*/.claude/hooks/*|*/.openclaw/plugin/*)
     ask "SaaSAllTheThings: this file is framework-owned, and holds the architecture's authority. Change it upstream in SaaSAllTheThings, or record a deviation as an ADR. Approve only if you mean to diverge locally." ;;
 esac
 case "/$path" in

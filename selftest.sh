@@ -10,6 +10,7 @@
 # The /ui-design tests use Node when it's installed; the capture of the fixture web app also needs
 # Playwright with Chromium, once: cd tests/ui-web && npm install && npx playwright install chromium
 # (or SATT_PLAYWRIGHT=<a node_modules folder that has playwright>). Without them they're skipped.
+# The OpenClaw plugin's tests need Node too, and no OpenClaw.
 
 set -u
 src="$(cd "$(dirname "$0")" && pwd)"
@@ -668,7 +669,7 @@ onboarding_ids="$(_model_ids "$src/ONBOARDING.md")"
 grep -qF "retries once on the next size" "$src/README.md" \
   && ok "README.md model sizing paragraph matches the canonical wording" \
   || bad "README.md model sizing paragraph is missing the canonical wording"
-git -C "$src" grep -qrl $'\xe2\x80\x93\|\xe2\x80\x94' -- '*.md' '*.sh' '*.txt' '*.cfg' 2>/dev/null \
+git -C "$src" grep -qrl $'\xe2\x80\x93\|\xe2\x80\x94' -- '*.md' '*.sh' '*.txt' '*.cfg' '*.js' '*.mjs' '*.json' 2>/dev/null \
   && bad "en/em dashes found in tracked text files: run the dash removal" \
   || ok "no en/em dashes in tracked text files"
 
@@ -795,7 +796,7 @@ out="$(bash "$src/install.sh" . 2>&1)"
 
 core_only="$work/core-only"; new_repo "$core_only"
 out="$(bash "$src/install.sh" --tools none "$core_only" 2>&1)"
-if [ ! -e "$core_only/.claude" ] && [ ! -e "$core_only/CLAUDE.md" ] && [ -f "$core_only/AGENTS.md" ] && [ -f "$core_only/.satt/rules.md" ]; then
+if [ ! -e "$core_only/.claude" ] && [ ! -e "$core_only/CLAUDE.md" ] && [ ! -e "$core_only/.agents" ] && [ ! -e "$core_only/.openclaw" ] && [ -f "$core_only/AGENTS.md" ] && [ -f "$core_only/.satt/rules.md" ]; then
   ok "--tools none installs the tool-neutral core only"
 else
   bad "--tools none installs the tool-neutral core only" "$out"
@@ -896,6 +897,81 @@ git checkout -q -- .satt 2>/dev/null; git add -A >/dev/null 2>&1; git_q commit -
 # before), and a name with a folder still makes the folder first.
 (cd "$work" && mkdir -p put-scratch && cd put-scratch && put notes.txt x && put sub/a.txt y && [ -f notes.txt ] && [ "$(< notes.txt)" = x ] && [ -f sub/a.txt ] && [ "$(< sub/a.txt)" = y ]) 2>/dev/null
 expect_status "put writes a name without a slash as a file, and a name with a folder under its folder" 0 $?
+
+# --- OpenClaw -------------------------------------------------------------------------------------
+echo "OpenClaw"
+# --detect says which assistants it finds, and installs nothing.
+mkdir -p "$work/detect-app" "$work/detect-home/.openclaw" "$work/detect-bin"; git -C "$work/detect-app" init -q
+printf '#!/bin/sh\n' > "$work/detect-bin/claude"; chmod +x "$work/detect-bin/claude"
+out="$(HOME="$work/detect-home" CLAUDE_CONFIG_DIR= OPENCLAW_STATE_DIR= PATH="$work/detect-bin:/usr/bin:/bin" bash "$src/install.sh" --detect "$work/detect-app" 2>&1)"; expect_status "the installer detects assistants" 0 $? "$out"
+expect_line "it finds Claude Code by its program" "^claude: yes [(]claude is installed[)]$" "$out"
+expect_line "and OpenClaw by its folder" "^openclaw: yes [(].*/.openclaw exists[)]$" "$out"
+[ "$(ls -A "$work/detect-app")" = .git ] && ok "and installs nothing" || bad "and installs nothing" "$(ls -A "$work/detect-app")"
+out="$(HOME="$work" CLAUDE_CONFIG_DIR= OPENCLAW_STATE_DIR= PATH="/usr/bin:/bin" bash "$src/install.sh" --detect "$work/detect-app" 2>&1)"
+expect_line "it says when an assistant isn't there" "^openclaw: no$" "$out"
+# --tools picks the assistant adapters. OpenClaw's skills are copies of the Claude ones, made by the installer.
+tools_app="$work/tools-both"; new_repo "$tools_app"
+out="$(bash "$src/install.sh" --tools claude,openclaw "$tools_app" 2>&1)"; expect_status "installs for Claude Code and OpenClaw" 0 $? "$out"
+[ -f "$tools_app/.claude/settings.json" ] && [ -f "$tools_app/CLAUDE.md" ] && diff -r "$src/framework/.claude/skills" "$tools_app/.agents/skills" >/dev/null \
+  && ok "both adapters are there, and .agents/skills is the same as the Claude skills" \
+  || bad "both adapters are there, and .agents/skills is the same as the Claude skills" "$out $(diff -r "$src/framework/.claude/skills" "$tools_app/.agents/skills" 2>&1)"
+[ ! -e "$src/framework/.agents/skills" ] && ok "the framework keeps one copy of the skills" \
+  || bad "the framework keeps one copy of the skills" "framework/.agents/skills exists: the installer makes it from framework/.claude/skills"
+grep -q "$(printf '\t').agents/skills/next-task/SKILL.md$" "$tools_app/.satt/manifest" && grep -qxF '# tools claude openclaw' "$tools_app/.satt/manifest" \
+  && grep -qxF '/.agents/skills/** text eol=lf' "$tools_app/.gitattributes" \
+  && ok "the manifest records the skills and the choice, and .gitattributes covers them" || bad "the manifest records the skills and the choice, and .gitattributes covers them" "$(head -n 4 "$tools_app/.satt/manifest")"
+printf 'my own line\n' >> "$tools_app/.agents/skills/prune/SKILL.md"
+rm "$tools_app/.agents/skills/align/SKILL.md"
+out="$(bash "$src/install.sh" "$tools_app" 2>&1)"; expect_status "an upgrade without --tools runs" 0 $? "$out"
+expect_output "it keeps the earlier choice, and puts back only the missing skill" "1 new, 0 updated" "$out"
+grep -q 'my own line' "$tools_app/.agents/skills/prune/SKILL.md" && cmp -s "$src/framework/.claude/skills/align/SKILL.md" "$tools_app/.agents/skills/align/SKILL.md" \
+  && ok "and a skill the app changed stays as it is" || bad "and a skill the app changed stays as it is" "$out"
+# A skill the app and this version both changed: the new one, from the skills' one source, is written beside it.
+awk -F'\t' -v OFS='\t' '$2 == ".agents/skills/prune/SKILL.md" { $1 = "0" } { print }' "$tools_app/.satt/manifest" > "$work/manifest-both" && cp "$work/manifest-both" "$tools_app/.satt/manifest"
+out="$(bash "$src/install.sh" "$tools_app" 2>&1)"
+cmp -s "$src/framework/.claude/skills/prune/SKILL.md" "$tools_app/.agents/skills/prune/SKILL.md.satt-new" && grep -q 'my own line' "$tools_app/.agents/skills/prune/SKILL.md" \
+  && ok "one both sides changed gets the new version beside it" || bad "one both sides changed gets the new version beside it" "$out"
+
+claw_app="$work/tools-claw"; new_repo "$claw_app"
+out="$(bash "$src/install.sh" --tools=openclaw "$claw_app" 2>&1)"; expect_status "installs for OpenClaw alone" 0 $? "$out"
+[ ! -e "$claw_app/.claude" ] && [ ! -e "$claw_app/CLAUDE.md" ] && [ -f "$claw_app/.agents/skills/next-task/SKILL.md" ] && [ -f "$claw_app/AGENTS.md" ] \
+  && ok "OpenClaw alone gets the core and its skills, and no Claude files" || bad "OpenClaw alone gets the core and its skills, and no Claude files" "$(ls -A "$claw_app")"
+_guards_same=1
+for _g in guard-commands.sh guard-authority.sh record-approval.sh record-paths.sh record-watch.sh; do
+  cmp -s "$src/framework/.claude/hooks/$_g" "$claw_app/.openclaw/plugin/guards/$_g" || _guards_same=0
+done
+for _g in builder reviewer researcher; do cmp -s "$src/framework/.claude/agents/$_g.md" "$claw_app/.openclaw/plugin/roles/$_g.md" || _guards_same=0; done
+[ "$_guards_same" -eq 1 ] && [ ! -e "$src/framework/.openclaw/plugin/guards" ] && ok "the OpenClaw plugin gets copies of the guards, which have one source" \
+  || bad "the OpenClaw plugin gets copies of the guards, which have one source" "$(ls -R "$claw_app/.openclaw" 2>&1)"
+if command -v node >/dev/null 2>&1; then
+  mkdir -p "$claw_app/director" "$work/not-a-project"
+  out="$(node "$src/tests/openclaw-plugin.mjs" "$claw_app" "$work/not-a-project" 2>&1)"; _rc=$?
+  printf '%s\n' "$out" | grep -E '^  (ok|note) ' || true
+  _n="$(printf '%s\n' "$out" | grep -c '^  ok ')"; passed=$((passed + _n))
+  [ "$_rc" -eq 0 ] && [ "$_n" -gt 0 ] && ok "the OpenClaw plugin loads the rules and runs the guards" \
+    || bad "the OpenClaw plugin loads the rules and runs the guards" "$(printf '%s\n' "$out" | grep -v '^  ok ')"
+else
+  printf '  skip  the OpenClaw plugin (needs Node)\n'
+fi
+plain_app="$work/tools-default"; new_repo "$plain_app"
+out="$(bash "$src/install.sh" "$plain_app" 2>&1)"
+[ -f "$plain_app/.claude/settings.json" ] && [ -f "$plain_app/CLAUDE.md" ] && [ ! -e "$plain_app/.agents" ] && [ ! -e "$plain_app/.openclaw" ] \
+  && ok "without --tools a new app gets the Claude Code adapter only" || bad "without --tools a new app gets the Claude Code adapter only" "$out"
+
+# An app from before --tools has no # tools line: it keeps the Claude adapter. Changing the choice removes
+# the adapter that isn't chosen any more, except a file the app changed.
+grep -v '^# tools ' "$plain_app/.satt/manifest" > "$work/manifest-old" && cp "$work/manifest-old" "$plain_app/.satt/manifest"
+out="$(bash "$src/install.sh" "$plain_app" 2>&1)"
+expect_output "an app from before --tools keeps the Claude adapter" "0 new, 0 updated" "$out"
+printf '# mine\n' >> "$plain_app/.claude/hooks/release-check.sh"
+out="$(bash "$src/install.sh" --tools openclaw "$plain_app" 2>&1)"; expect_status "changes the choice" 0 $? "$out"
+[ ! -e "$plain_app/.claude/settings.json" ] && [ -f "$plain_app/.claude/hooks/release-check.sh" ] && [ -f "$plain_app/.agents/skills/design/SKILL.md" ] \
+  && ok "the old adapter goes, apart from the file the app changed, and the new one arrives" \
+  || bad "the old adapter goes, apart from the file the app changed, and the new one arrives" "$out"
+out="$(bash "$src/install.sh" --tools codex "$core_only" 2>&1)"; expect_status "refuses an unknown tool" 1 $? "$out"
+expect_output "and names the ones it knows" "known: claude openclaw, none" "$out"
+out="$(bash "$src/install.sh" --tools none,claude "$core_only" 2>&1)"; expect_status "refuses none beside a tool" 1 $? "$out"
+out="$(cd "$core_only" && bash "$src/install.sh" --tools 2>&1)"; expect_status "refuses --tools without a value" 1 $? "$out"
 
 # --- command guard (Claude Code PreToolUse hook on Bash) ----------------------------------------
 echo "command guard"
@@ -4163,15 +4239,27 @@ asks_case pass "$_ak" 'git status; bash -c "echo hi"'
 for c in 'git push --force origin main' 'git push origin main; bash -c "git reset --hard"' 'git tag v2 && git reset --hard'; do asks_case 'exit 2' "$_ak" "$c"; done
 asks_case director "$_ak" 'git config user.name x && rm -rf director'
 wait
-# A deploy that plainly says production asks (release.md hands it to the director); a what-if and dev don't.
+# A deploy that plainly says production asks by that name (release.md hands it to the director).
 for c in 'azd deploy -e prod' 'azd up --environment production' 'azd provision -e app-prod' 'AZURE_ENV_NAME=prod azd up' 'azd env select prod && azd deploy' \
   'az deployment group create -g rg-app-prod -f infra/main.bicep' 'az deployment group create --resource-group rg --template-file infra/main.bicep --parameters infra/env/prod.bicepparam' \
   'cd sub && az deployment sub create -l westeurope -p env/prod.bicepparam' 'az functionapp deployment source config-zip -g rg-prod -n app --src a.zip' 'az webapp deploy -g rg-prod -n app --src-path a.zip' \
   'func azure functionapp publish app-prod' 'gh workflow run deploy.yml -f environment=prod' 'bash -c "azd deploy -e prod"' 'timeout 200 az.cmd deployment group create -p prod.bicepparam'; do asks_case ask "$_ak" "$c"; done
 for c in 'azd deploy -e prod' 'az deployment group create -g rg-app-prod -f infra/main.bicep' 'New-AzResourceGroupDeployment -ResourceGroupName rg-app-prod -TemplateFile infra/main.bicep'; do asks_case ask "$_ak" "$c" PowerShell; done
-for c in 'azd deploy -e dev' 'azd deploy' 'azd env get-values -e prod' 'az deployment group what-if -g rg-app-prod -p infra/env/prod.bicepparam' 'az deployment group create -g rg-app-dev -p infra/env/dev.bicepparam' \
-  'az deployment group create -g rg-products -p infra/env/dev.bicepparam' 'az group show -n rg-app-prod' 'func azure functionapp publish app-dev' 'gh workflow run deploy.yml -f environment=dev' 'gh workflow view deploy-prod.yml' \
+for c in 'az group show -n rg-app-prod' 'gh workflow run deploy.yml -f environment=dev' 'gh workflow view deploy-prod.yml' \
   'echo azd deploy -e prod' 'git commit -m "docs: azd deploy -e prod"'; do asks_case pass "$_ak" "$c"; done
+wait
+# The commands that were a prompt of settings.json: every use of these az groups, of azd and of func azure, their reads
+# included, and git restore, git checkout -- and git -c. A blocked one stays blocked, and the rest of az and git passes.
+for c in 'az deployment group create -g rg-app-dev -p infra/env/dev.bicepparam' 'az deployment group what-if -g rg-app-prod -p infra/env/prod.bicepparam' 'az deployment group list -g rg' \
+  'az functionapp list' 'az functionapp config appsettings set -g rg -n app --settings A=b' 'az ad app create --display-name x' 'az role assignment create --assignee x --role y' 'az role --help' 'az keyvault list' 'az keyvault set-policy -n kv' \
+  'az cosmosdb show -n x -g rg' 'az servicebus queue list' 'az storage blob list -c x' 'az --only-show-errors storage account list' 'az -o json role assignment list' 'AZ.CMD Role assignment list' '/usr/bin/az ad signed-in-user show' \
+  'azd up' 'azd deploy' 'azd deploy -e dev' 'azd env list' 'azd env get-values -e prod' 'azd provision --preview' 'azd --help' 'azd.exe version' 'func azure functionapp publish app-dev' 'func azure functionapp list-functions app' \
+  'git status && azd up' 'timeout 200 az role assignment list' 'bash -c "az storage account list"' 'x=$(az ad signed-in-user show)' 'az account show && az role assignment list' $'cd infra\naz deployment sub list' \
+  'git restore src/a.txt' 'git restore --staged src/a.txt' 'git restore --help' 'git checkout -- src/a.txt' 'git checkout -q -- src/a.txt' 'git -c core.quotePath=false status' 'git -C sub -c color.ui=never log' 'git status; git restore src/a.txt'; do asks_case ask "$_ak" "$c"; done
+for c in 'az role assignment list' 'azd up' 'func azure functionapp publish app-dev' 'git restore a' 'git checkout -- a' 'git -c color.ui=never status'; do asks_case ask "$_ak" "$c" PowerShell; done
+for c in 'az account show' 'az login' 'az group list' 'az bicep build -f infra/main.bicep' 'az group create -n role -l westeurope' 'az monitor metrics list --resource storage' 'azd' 'func start' 'func new --name azure' 'git checkout topic' 'git checkout HEAD -- src/a.txt' \
+  'git checkout -b x' 'git -C sub status' 'git log --oneline -- restore' 'git commit -m "azd up, az role and git restore"' 'grep -rn "azd up" docs' 'echo az storage' 'bicep build infra/main.bicep' 'ls azd' 'cat az/role.md'; do asks_case pass "$_ak" "$c"; done
+for c in 'azd down' 'az storage account delete -n x' 'az keyvault secret show -n s --vault-name v' 'az ad sp credential reset --id 1' 'az deployment group create -g rg -f m.bicep --mode Complete' 'git -c core.hooksPath=/dev/null commit -m x'; do asks_case 'exit 2' "$_ak" "$c"; done
 wait
 # director/
 mkdir -p "$_ak/director/art" "$_ak/director/ui" "$_ak/src"; : > "$_ak/director/notes.md"
@@ -4219,12 +4307,14 @@ wait
 _ak_bad="$(cat "$work"/asks-bad-* 2>/dev/null)"
 [ -z "$_ak_bad" ] && ok "the command guard asks before a push to main, a tag, a release, a deploy to production and a change of git's settings, not before reading them or pushing another branch, and keeps commands that write out of director/ ($_ak_n cases)" \
   || bad "the command guard asks or blocks otherwise than expected (asks and director/)" "$_ak_bad"
+_ak_out="$(cd "$_ak" && printf '{"tool_name":"Bash","tool_input":{"command":"az role assignment list && azd up && git restore a"}}' | bash "$src/framework/.claude/hooks/guard-commands.sh")"
+expect_output "it names the Azure group, azd and what git loses" 'which would: run az role; run azd; discard changes \(git restore\)\."' "$_ak_out"
 _ak_out="$(cd "$_ak" && printf '{"tool_name":"Bash","tool_input":{"command":"git push origin main && git tag v2"}}' | bash "$src/framework/.claude/hooks/guard-commands.sh")"
 expect_output "it names each reason in one answer" '^\{"hookSpecificOutput":\{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"SaaSAllTheThings[^"]*push to main; create, move or delete the tag v2\."\}\}$' "$_ak_out"
-if grep -qE '"(Bash|PowerShell)\(git (push|config)( |:)\*\)"' "$src/framework/.claude/settings.json"; then
-  bad "settings.json asks before every git push or git config, which the guard asks about where it matters"
+if grep -qE '"(Bash|PowerShell)\((git (push|config)|git restore|git checkout --|git -c|az [a-z]+|azd|func azure)( |:)\*\)"' <<<"$(sed -n '/"ask": *\[/,/\]/p' "$src/framework/.claude/settings.json")"; then
+  bad "settings.json asks before a git or Azure command that the guard asks about, for each assistant"
 else
-  ok "settings.json leaves git push and git config to the guard, so reads and other branches don't ask"
+  ok "settings.json leaves the prompts for git and Azure commands to the guard, which OpenClaw runs too"
 fi
 
 # --- authority guard (Claude Code PreToolUse hook on Edit and Write) -----------------------------
@@ -4245,6 +4335,7 @@ authority none "another edit to an ADR" \
 authority none "an edit to product code" '{"tool_name":"Edit","tool_input":{"file_path":"/home/u/app/src/OrderDesk.Domain/Orders/Order.cs","old_string":"a","new_string":"b"}}'
 authority none "the builder's state marker" '{"tool_name":"Write","tool_input":{"file_path":"/home/u/app/.satt/state/building","content":""}}'
 authority ask "an edit to the prototype script" '{"tool_name":"Edit","tool_input":{"file_path":"/home/u/app/tools/prototype.sh","old_string":"a","new_string":"b"}}'
+authority ask "an edit to the OpenClaw plugin's copy of a guard" '{"tool_name":"Edit","tool_input":{"file_path":"/home/u/app/.openclaw/plugin/guards/guard-commands.sh","old_string":"a","new_string":"b"}}'
 authority ask "an edit to the pre-push hook" '{"tool_name":"Edit","tool_input":{"file_path":"/home/u/app/.githooks/pre-push","old_string":"a","new_string":"b"}}'
 
 # director/ is the director's own workspace: the hook blocks writes there (exit 2), wherever the path is spelled from.
@@ -7270,6 +7361,11 @@ printf '%s\n' "$out" | sed -n '/^--- gate files/,$p' | grep -qx 'tools/check.cfg
 out="$(proto list)"
 expect_output "list names it too" "differs from main's: tools/check.cfg" "$out"
 git -C "$_pw" checkout -q -- tools/check.cfg
+put "$_pw/.openclaw/plugin/guards/guard-commands.sh" 'exit 0'
+out="$(proto harvest quick-add)"
+printf '%s\n' "$out" | sed -n '/^--- gate files/,$p' | grep -qx '.openclaw/plugin/guards/guard-commands.sh' \
+  && ok "harvest names a changed guard of the OpenClaw plugin" || bad "harvest names a changed guard of the OpenClaw plugin" "$out"
+rm -r "$_pw/.openclaw"
 printf '\n# a prototype edit, committed\n' >> "$_pw/tools/check.cfg"
 git -C "$_pw" commit -q --no-verify -am "proto: edit the check settings" >/dev/null 2>&1
 out="$(proto harvest quick-add)"

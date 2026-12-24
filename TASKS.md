@@ -4,9 +4,16 @@ This is SaaSAllTheThings' own work queue, for developing the framework itself. I
 
 Item format: `framework/.satt/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T66 · B4 · R1
+**Next IDs:** T67 · B4 · R1
 
 ## Queue
+
+### T66 · The installer takes the assistants to install for, and OpenClaw gets a plugin for the rules, guards and approvals · done · L · agent
+- Touches: install.sh, framework/.openclaw/plugin/ (new), framework/.claude/hooks/guard-authority.sh, framework/.claude/hooks/guard-commands.sh, framework/.claude/settings.json, framework/tools/prototype.sh, tests/openclaw-plugin.mjs (new), selftest.sh, README.md, .claude/CLAUDE.md, CHANGELOG.md, TASKS.md
+- Done when: `install.sh --tools` takes `claude`, `openclaw`, both or `none`, an upgrade keeps the choice, and the OpenClaw skills, guards and roles are copies of their one source (test) · in a SaaSAllTheThings project the plugin gives a session `AGENTS.md`, the rules and the skill triggers, runs the same guard scripts, a guard that can't run blocking the call and their asks becoming approval requests, and records a typed approval of the owner's only (test) · the prompts of `.claude/settings.json` for Azure commands, `git restore`, `git checkout --` and `git -c` come from the command guard, in both assistants (test) · a question to the human names every file a call changes, or the call is refused (test) · a text longer than OpenClaw passes on ends with the file and line to read on from (test) · it leaves other projects alone, those of App Director and Godot Director included (test) · the selftest passes (check)
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development T375
 
 ### T65 · Actions that publish ask first, and shell commands stay out of `director/` · done · M · agent
 - Touches: framework/.claude/hooks/guard-commands.sh, framework/.claude/settings.json, framework/.satt/rules.md, skills/saas-design-session/references/rules.md, selftest.sh, README.md, CHANGELOG.md, TASKS.md
