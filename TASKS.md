@@ -4,9 +4,16 @@ This is SaaSAllTheThings' own work queue, for developing the framework itself. I
 
 Item format: `framework/.satt/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T65 · B4 · R1
+**Next IDs:** T66 · B4 · R1
 
 ## Queue
+
+### T65 · Actions that publish ask first, and shell commands stay out of `director/` · done · M · agent
+- Touches: framework/.claude/hooks/guard-commands.sh, framework/.claude/settings.json, framework/.satt/rules.md, skills/saas-design-session/references/rules.md, selftest.sh, README.md, CHANGELOG.md, TASKS.md
+- Done when: a push to main, a tag, a GitHub release and a change of git's settings each ask the director first, and reading them or pushing another branch doesn't (test) · a shell command that writes, moves or deletes in `director/` is blocked, also for a project in Windows' temp folder, and reading there passes (test) · the selftest passes (check)
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development T374
 
 ### T64 · Items the assistant files are `proposed`, and the procedures write records through the approved summary · done · M · agent
 - Touches: framework/.satt/rules.md, framework/.satt/tasks.md, framework/.satt/research-domain.md, framework/.satt/procedures/ (acceptance, align, architect, assess, build, design, drift-reset, feedback, integrate, next-task, prototype, prune, research, review, roadmap, security, tenant, ui-design).md, framework/.claude/agents/*.md, skills/saas-design-session/, ONBOARDING.md, README.md, selftest.sh, CHANGELOG.md, TASKS.md

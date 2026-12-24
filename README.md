@@ -203,8 +203,8 @@ your-app/
 ├── .claude/skills/             /next-task and the rest: each points to its procedure
 ├── .claude/agents/             builder (builds each item in a fresh context) · reviewer and researcher (read-only)
 ├── .claude/hooks/              runs the check's fast tier before a turn ends, for a session that changed code; blocks risky
-│                               git and Azure commands; asks you before framework files change or an ADR is
-│                               accepted; records your approval of a summary and stops record writes no approval
+│                               git and Azure commands; asks you before a push to main, a tag, a release or a change of git's
+│                               settings, and before framework files change or an ADR is accepted; records your approval of a summary and stops record writes no approval
 │                               covers; keeps out of director/ and .git; says at session start when the project
 │                               is behind the latest release and which processes outlived the shell that
 │                               started them
@@ -230,7 +230,7 @@ The full rules are in `.satt/rules.md`, and the assistant reads them every sessi
 - **The framework decides the architecture.** A build that can't comply stops and asks; deviations are ADRs you accept.
 - **Each fact lives in one place,** and is updated in the same change that makes it untrue.
 - **Done means the check passes,** and the work is committed only with your approval.
-- **Guarded commands:** in Claude Code, force-push, `reset --hard`, `--no-verify`, deleting Azure resources, reading Key Vault secrets and creating client secrets are blocked by a hook. So are `git cherry-pick`, `revert`, `rebase` and `am`, which commit past the records gate, writes into `.git`, and approving a record summary from the assistant's shell. Deploys and cloud changes ask you first.
+- **Guarded commands:** in Claude Code, force-push, `reset --hard`, `--no-verify`, deleting Azure resources, reading Key Vault secrets and creating client secrets are blocked by a hook. So are `git cherry-pick`, `revert`, `rebase` and `am`, which commit past the records gate, writes into `.git`, and approving a record summary from the assistant's shell. Deploys and cloud changes ask you first, and so do a push to main, master or the remote's default branch, a tag, a GitHub release and a change of git's settings, each time. Shell commands that write, move or delete in `director/` are blocked, as edits there are.
 - **Guarded records:** a commit that changes the PRD, the decisions, an ADR that isn't just proposed, a confirmed user story, or the items (one added, moved on from `proposed` or removed before it's done, or with changed outcomes) is refused unless you approved a summary with exactly those lines. In Claude Code you approve with a message that is only an approval word (`ok`, `approve`, `yes` or your own `[approval] words`) or the Approve option of a question; with another assistant, and for an edit of your own, with `bash tools/records.sh approve` in your own terminal.
 
 ### Context and token use

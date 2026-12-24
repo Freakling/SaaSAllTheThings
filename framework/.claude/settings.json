@@ -36,8 +36,6 @@
       "WebFetch"
     ],
     "ask": [
-      "Bash(git push *)",
-      "PowerShell(git push *)",
       "Bash(git rebase *)",
       "PowerShell(git rebase *)",
       "Bash(git restore *)",
@@ -46,8 +44,6 @@
       "PowerShell(git checkout -- *)",
       "Bash(git -c *)",
       "PowerShell(git -c *)",
-      "Bash(git config *)",
-      "PowerShell(git config *)",
       "Bash(az deployment *)",
       "PowerShell(az deployment *)",
       "Bash(az functionapp *)",

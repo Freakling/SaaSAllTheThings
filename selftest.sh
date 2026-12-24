@@ -2537,8 +2537,9 @@ EOF
   gd_body=""; py_body=""
   for ((gi = 1; gi <= 900; gi++)); do gd_body+="\$AnimationPlayer.play(\"walk_$gi\")"$'\n'; py_body+="\$copy_$gi = python3 -c \"print($gi)\""$'\n'; done
   slow_cmds=("cat > scripts/hero.gd <<'EOF'"$'\n'"$gd_body""EOF" "\$gd = @'"$'\n'"$gd_body""'@"$'\n'"Set-Content -Path scripts/hero.gd -Value \$gd" \
-    "\$gd = @'"$'\n'"$py_body""'@"$'\n'"Set-Content -Path scripts/hero.py -Value \$gd")
-  slow_tools=(Bash PowerShell PowerShell); slow_fail=""; slow_times=""
+    "\$gd = @'"$'\n'"$py_body""'@"$'\n'"Set-Content -Path scripts/hero.py -Value \$gd" \
+    "@'"$'\n# director\n'"$gd_body""'@ | Set-Content scripts/hero.gd; rm old.gd")   # names director beside a command that writes
+  slow_tools=(Bash PowerShell PowerShell PowerShell); slow_fail=""; slow_times=""
   TIMEFORMAT=%R
   for ((si = 0; si < ${#slow_cmds[@]}; si++)); do
     json_str "${slow_cmds[si]}"
@@ -4116,8 +4117,115 @@ wait
 _gd_bad="$(cat "$work"/gitdir-bad-* 2>/dev/null)"
 [ -z "$_gd_bad" ] && ok "the command guard keeps commands that write out of .git and the approvals' state, and passes reads, git's own commands and text that names it ($_gd_n cases)" \
   || bad "the command guard keeps commands that write out of .git and the approvals' state, and passes reads, git's own commands and text that names it" "$_gd_bad"
-_gd_out="$(cd "$_gd" && printf '{"tool_name":"Bash","tool_input":{"command":"git push origin main && git tag v2 && rm -rf director"}}' | bash "$src/framework/.claude/hooks/guard-commands.sh" 2>&1)"
-expect_status "a push, a tag and director/ in a shell command are as before: neither asked about nor refused" 0 $? "$_gd_out"
+
+# --- what the command guard asks first, and director/ ---------------------------------------------
+echo "command guard, asks and director/"
+# A push to main, a tag, a release, a deploy to production and a change of git's settings answer "ask"; reading them and
+# pushing another branch pass. A command that writes, moves or deletes in director/ is blocked, by that rule. The
+# repository is on main, with a topic branch and a tag; each case runs in its own folder.
+_ak="$work/asks"; _ak_n=0
+mkdir -p "$_ak/sub" && (cd "$_ak" && git init -q -b main && git_q commit -q --allow-empty -m one && git branch topic && git tag v1) >/dev/null 2>&1
+git -C "$_ak" worktree add -q "$_ak-topic" topic >/dev/null 2>&1
+asks_of() { # asks_of <folder> <command> [tool]: prints ask, pass, director (blocked by that rule) or the exit code
+  local o rc err="$work/asks-err-$_ak_n"
+  json_str "$2"
+  o="$(cd "$1" && printf '{"tool_name":"%s","tool_input":{"command":"%s"}}' "${3:-Bash}" "$JSON_STR" \
+    | CLAUDE_PROJECT_DIR="${ASKS_ROOT:-$_ak}" bash "$src/framework/.claude/hooks/guard-commands.sh" 2>"$err")"; rc=$?
+  if [ "$rc" -eq 2 ] && grep -q "director/ is the director's own workspace" "$err"; then echo director
+  elif [ "$rc" -ne 0 ]; then echo "exit $rc"; elif [[ $o == *'"permissionDecision":"ask"'* ]]; then echo ask; else echo pass; fi
+}
+asks_case() { # asks_case <ask|pass|director|exit 2> <folder> <command> [tool]
+  _ak_n=$((_ak_n + 1))
+  ( out="$(asks_of "$2" "$3" "${4:-Bash}")"; [ "$out" = "$1" ] || printf '%s, expected %s: (%s) %s\n' "$out" "$1" "${4:-Bash}" "$3" > "$work/asks-bad-$_ak_n" ) &
+  [ $((_ak_n % 6)) -ne 0 ] || wait
+}
+for c in 'git push origin main' 'git push origin HEAD:main' 'git push origin topic:refs/heads/main' 'git push' 'git push origin' 'git push -u origin HEAD' \
+  'git push --all' 'git push --tags' 'git push origin v1' 'git push origin tag v1' 'git push origin refs/tags/v1' 'git push origin main 2>&1 | tail -2' \
+  'git status && git push origin main' 'GIT_TRACE=1 git push origin master' 'if true; then git push origin main; fi' 'bash -c "git push origin main"' \
+  'cd sub && git push' 'git switch main && git push' 'cd ../nowhere && git push' \
+  'git tag v2' 'git tag -a v2 -m x' 'git tag -d v1' 'git tag -f v1' 'git -C . tag v2' \
+  'gh release create v2' 'gh release delete v1 --yes' 'gh -R a/b release edit v1' 'gh.exe release create v2' 'gh api -X POST repos/a/b/releases' 'gh api repos/a/b/git/refs -f ref=refs/tags/v2' \
+  'git config user.name x' 'git config --global user.name x' 'git config --unset user.name' 'git config set user.name x' 'git config --add a.b c'; do asks_case ask "$_ak" "$c"; done
+for c in 'git push origin topic' 'git push -u origin topic' 'git push origin HEAD:topic' 'git push --dry-run origin main' 'git switch -c new && git push -u origin HEAD' 'git status' \
+  'git tag' 'git tag -l' 'git tag --list "v*"' 'git tag -n' 'git tag --contains HEAD' 'gh release view v1' 'gh release list' 'gh api repos/a/b/releases' 'gh pr list' \
+  'git config user.name' 'git config --get user.name' 'git config --global --get user.name' 'git config -l' 'git config --list --show-origin' 'git config get user.name' 'git config user.name 2>/dev/null' \
+  'git commit -m "git push origin main, then git tag v2"' 'echo git push origin main' 'grep -rn "git tag" .'; do asks_case pass "$_ak" "$c"; done
+asks_case pass "$_ak-topic" 'git push'
+asks_case pass "$_ak" 'cd ../asks-topic && git push'
+asks_case pass "$_ak" 'git -C ../asks-topic push'
+asks_case ask "$_ak-topic" 'git -C ../asks push'
+asks_case ask "$_ak" 'git push origin main' PowerShell
+asks_case ask "$_ak" 'git tag v2' PowerShell
+asks_case pass "$_ak" 'git push origin topic' PowerShell
+# An ask from one reading of a command is kept when another reading (bash -c, $(...)) asks nothing more, and a block wins.
+for c in 'git push origin main; bash -c "echo hi"' 'git tag v2 && echo $(date)' 'gh release create v2 --notes "$(cat n.md)"'; do asks_case ask "$_ak" "$c"; done
+asks_case pass "$_ak" 'git status; bash -c "echo hi"'
+for c in 'git push --force origin main' 'git push origin main; bash -c "git reset --hard"' 'git tag v2 && git reset --hard'; do asks_case 'exit 2' "$_ak" "$c"; done
+asks_case director "$_ak" 'git config user.name x && rm -rf director'
+wait
+# A deploy that plainly says production asks (release.md hands it to the director); a what-if and dev don't.
+for c in 'azd deploy -e prod' 'azd up --environment production' 'azd provision -e app-prod' 'AZURE_ENV_NAME=prod azd up' 'azd env select prod && azd deploy' \
+  'az deployment group create -g rg-app-prod -f infra/main.bicep' 'az deployment group create --resource-group rg --template-file infra/main.bicep --parameters infra/env/prod.bicepparam' \
+  'cd sub && az deployment sub create -l westeurope -p env/prod.bicepparam' 'az functionapp deployment source config-zip -g rg-prod -n app --src a.zip' 'az webapp deploy -g rg-prod -n app --src-path a.zip' \
+  'func azure functionapp publish app-prod' 'gh workflow run deploy.yml -f environment=prod' 'bash -c "azd deploy -e prod"' 'timeout 200 az.cmd deployment group create -p prod.bicepparam'; do asks_case ask "$_ak" "$c"; done
+for c in 'azd deploy -e prod' 'az deployment group create -g rg-app-prod -f infra/main.bicep' 'New-AzResourceGroupDeployment -ResourceGroupName rg-app-prod -TemplateFile infra/main.bicep'; do asks_case ask "$_ak" "$c" PowerShell; done
+for c in 'azd deploy -e dev' 'azd deploy' 'azd env get-values -e prod' 'az deployment group what-if -g rg-app-prod -p infra/env/prod.bicepparam' 'az deployment group create -g rg-app-dev -p infra/env/dev.bicepparam' \
+  'az deployment group create -g rg-products -p infra/env/dev.bicepparam' 'az group show -n rg-app-prod' 'func azure functionapp publish app-dev' 'gh workflow run deploy.yml -f environment=dev' 'gh workflow view deploy-prod.yml' \
+  'echo azd deploy -e prod' 'git commit -m "docs: azd deploy -e prod"'; do asks_case pass "$_ak" "$c"; done
+wait
+# director/
+mkdir -p "$_ak/director/art" "$_ak/director/ui" "$_ak/src"; : > "$_ak/director/notes.md"
+for c in 'rm -rf director/art' 'rm director/notes.md' 'rm director/ui/a.excalidraw' 'cp x director/ui/' 'cd director/ui && rm a' 'rm -rf ./director' 'rm -rf dir*' 'rm -rf ./*' 'rm -rf .' 'cd director && rm notes.md' 'cd src && rm -rf ../director' \
+  'mv director/notes.md src/' 'mv src director/' 'cp src/a director/' 'cp -t director src/a' 'echo x > director/notes.md' 'echo x >> ./director/notes.md' 'echo x>director/notes.md' 'cat src/a | tee director/b' \
+  'touch director/new' 'mkdir -p director/new' "sed -i 's/a/b/' director/notes.md" 'dd if=a of=director/b' 'find director -name "*.md" -delete' 'curl -o director/x https://example.com' \
+  'git mv director/notes.md src/' 'git checkout -- director/notes.md' 'git rm director/notes.md' 'git restore director/notes.md' 'sudo rm -r director' 'env rm director/notes.md' 'ls src | xargs rm director/notes.md' 'bash -c "rm -rf director/art"' \
+  "rm -rf \"$_ak/director/art\"" 'git status && rm -rf director' $'bash <<\'EOF\'\nrm -rf director/art\nEOF' $'bash <<EOF\nrm -rf director\nEOF'; do asks_case director "$_ak" "$c"; done
+for c in 'ls director' 'cat director/notes.md' 'cp director/art/logo.png src/' 'cp -r director/art src' 'cp director/art/*.png src/' 'grep -rn x director > src/out.txt' "sed -n 1,5p director/notes.md" 'rm src/a' 'rm -rf src' 'rm -f *.tmp' 'mv src/a .' 'cd src && rm -rf *' \
+  'echo "rm -rf director"' 'git commit -m "docs: what director/ is for > see it"' 'git add director' 'git diff director' 'rm -rf node_modules/director' 'mkdir -p src/director' 'find . -name "*.tmp" -delete' 'cat director/notes.md 2>/dev/null' 'rm -rf bin obj'; do asks_case pass "$_ak" "$c"; done
+for c in 'Remove-Item -Recurse -Force director\art' 'Set-Content -Path director/x.md -Value y' 'Move-Item director/notes.md src' 'Copy-Item src/a -Destination director' '"x" | Out-File director/x.md' 'ri director/notes.md' $'@\'\nx\n\'@ | Set-Content director/x.md'; do asks_case director "$_ak" "$c" PowerShell; done
+for c in 'Get-Content director/notes.md' 'Copy-Item director/art/a.png src' 'Get-ChildItem director' $'@\'\nrm director/notes.md\n\'@ | Set-Content src/x.md'; do asks_case pass "$_ak" "$c" PowerShell; done
+wait
+# A command inside a substitution writes as it does alone: $( ), backticks, <( ), nested, in double quotes, in an assignment,
+# after a cd and in an unquoted heredoc. A read in one passes, and so does a message or single-quoted text.
+for c in 'echo $(rm director/notes.md)' 'x=$(rm director/notes.md)' 'echo `rm director/notes.md`' 'cat <(rm director/notes.md)' 'echo "a $(rm director/notes.md) b"' \
+  'echo $(echo $(rm director/notes.md))' 'echo $(echo "$(rm director/notes.md)")' 'echo `echo \`rm director/notes.md\``' 'echo $(echo a > director/notes.md)' \
+  'cd director && echo $(rm notes.md)' 'cd director && x=$(touch new)' 'echo $(cd director && touch new)' "echo \$(bash -c 'rm director/notes.md')" 'timeout 60 echo $(mv director/a b)' \
+  $'cat <<EOF\n$(rm director/notes.md)\nEOF' 'git status && echo $(rm director/notes.md)'; do asks_case director "$_ak" "$c"; done
+for c in 'echo $(cat director/notes.md)' 'x=$(ls director)' "echo '\$(rm director/notes.md)'" 'echo \$(rm director/notes.md)' 'echo ok # $(rm director/notes.md)' \
+  'git commit -m "docs: rm director/x in a substitution is blocked"' $'git commit -F - <<\'EOF\'\nfix: echo $(rm director/notes.md)\nEOF' \
+  $'cat > notes.md <<\'EOF\'\necho $(rm director/notes.md)\nEOF' 'cp "$(cat director/list)" out.txt' 'cd director && cd .. && echo $(rm src/a)'; do asks_case pass "$_ak" "$c"; done
+for c in 'Write-Output $(Remove-Item director/notes.md)' 'Write-Output (Remove-Item director/notes.md)' '$x = @(Remove-Item director/notes.md)'; do asks_case director "$_ak" "$c" PowerShell; done
+for c in 'Write-Output (Get-Content director/notes.md)' "Write-Host ('del director/x')" '$x = (Get-ChildItem director).Count' 'if (Test-Path director/x) { Write-Output yes }'; do asks_case pass "$_ak" "$c" PowerShell; done
+wait
+# The remote's default branch counts as main does.
+(cd "$_ak" && git update-ref refs/remotes/origin/trunk HEAD && git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk) >/dev/null 2>&1
+asks_case ask "$_ak" 'git push origin topic:trunk'
+# Git Bash calls the temp folder /tmp, and $CLAUDE_PROJECT_DIR names it C:/...; both are the project's folder.
+case "${OSTYPE:-}" in
+  msys*|cygwin*)
+    _ak_t="$(mktemp -d /tmp/satt-t374.XXXXXX)"; _ak_w="$(cygpath -m "$_ak_t")"
+    mkdir -p "$_ak_t/director" "$_ak_t/src"; : > "$_ak_t/director/notes.md"
+    for c in 'rm director/notes.md' "rm $_ak_t/director/notes.md" "rm $_ak_w/director/notes.md" "echo x > $_ak_t/director/x" 'cd src && rm ../director/notes.md' 'rm -rf .'; do
+      ASKS_ROOT="$_ak_w" asks_case director "$_ak_w" "$c"
+    done
+    for c in 'rm src/a' "rm $_ak_t/src/a" 'cat director/notes.md' 'cp director/notes.md src/'; do ASKS_ROOT="$_ak_w" asks_case pass "$_ak_w" "$c"; done
+    ASKS_ROOT="$_ak_t" asks_case director "$_ak_w" "rm $_ak_w/director/notes.md"
+    ASKS_ROOT="/$(printf '%s' "${_ak_w%%:*}" | tr 'A-Z' 'a-z')${_ak_w#*:}" asks_case director "$_ak_w" 'rm director/notes.md'
+    wait
+    rm -rf "$_ak_t" ;;
+  *) echo "  skip  director/ in Windows' temp folder, which Git Bash also calls /tmp" ;;
+esac
+wait
+_ak_bad="$(cat "$work"/asks-bad-* 2>/dev/null)"
+[ -z "$_ak_bad" ] && ok "the command guard asks before a push to main, a tag, a release, a deploy to production and a change of git's settings, not before reading them or pushing another branch, and keeps commands that write out of director/ ($_ak_n cases)" \
+  || bad "the command guard asks or blocks otherwise than expected (asks and director/)" "$_ak_bad"
+_ak_out="$(cd "$_ak" && printf '{"tool_name":"Bash","tool_input":{"command":"git push origin main && git tag v2"}}' | bash "$src/framework/.claude/hooks/guard-commands.sh")"
+expect_output "it names each reason in one answer" '^\{"hookSpecificOutput":\{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"SaaSAllTheThings[^"]*push to main; create, move or delete the tag v2\."\}\}$' "$_ak_out"
+if grep -qE '"(Bash|PowerShell)\(git (push|config)( |:)\*\)"' "$src/framework/.claude/settings.json"; then
+  bad "settings.json asks before every git push or git config, which the guard asks about where it matters"
+else
+  ok "settings.json leaves git push and git config to the guard, so reads and other branches don't ask"
+fi
 
 # --- authority guard (Claude Code PreToolUse hook on Edit and Write) -----------------------------
 echo "authority guard"
