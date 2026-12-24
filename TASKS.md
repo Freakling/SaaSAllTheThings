@@ -4,9 +4,16 @@ This is SaaSAllTheThings' own work queue, for developing the framework itself. I
 
 Item format: `framework/.satt/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T63 · B4 · R1
+**Next IDs:** T64 · B4 · R1
 
 ## Queue
+
+### T63 · A commit gate for records and the director's approval · done · L · agent
+- Touches: framework/tools/records.sh (new), framework/.githooks/pre-commit, framework/.githooks/commit-msg (new), framework/.claude/hooks/record-approval.sh (new), framework/.claude/hooks/record-watch.sh (new), framework/.claude/hooks/record-paths.sh (new), framework/.claude/hooks/guard-authority.sh, framework/.claude/hooks/guard-commands.sh, framework/.claude/settings.json, framework/tools/setup-clone.sh, framework/.satt/rules.md, skills/saas-design-session/references/rules.md, project/tools/check.cfg, examples/order-desk/tools/check.cfg, selftest.sh, README.md, ONBOARDING.md, PRIVACY.md, CHANGELOG.md, TASKS.md
+- Done when: a commit that changes the PRD, the decisions, an ADR, a confirmed user story, or an item's status or outcomes is refused unless the director approved a summary with exactly those lines (test) · only a message that is nothing but an approval word, or the question dialog's Approve option, records an approval, and any other message withdraws one that isn't committed yet (test) · the selftest passes (check)
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development T372
 
 ### T62 · A push of main from a prototype's worktree is refused, not left unchecked · done · S · agent
 - Touches: framework/.githooks/pre-push, framework/tools/prototype.sh, framework/.satt/procedures/prototype.md, README.md, selftest.sh, CHANGELOG.md, TASKS.md

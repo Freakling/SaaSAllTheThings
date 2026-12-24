@@ -37,6 +37,8 @@ Run `bash "$SATT/install.sh" --tools <claude|none> .` for a first install. For a
 
   Every CHANGELOG entry must include "Upgrade steps" that bring existing projects to the same capability level as a fresh install of that version. Fast mode carries them out; Full mode also re-verifies everything else.
 
+  A change to the PRD, the decisions, an ADR that isn't just proposed, the items or the `[records]` and `[approval]` settings made during an upgrade is a record change like any other: it goes through an approved summary (`.satt/procedures/design.md` › Summary and approval), and the commit refuses it otherwise. In Claude Code the hook wiring is read when a session starts, so the approval hook works from the next session after the upgrade that installs it; until then the human approves with `bash tools/records.sh approve <id>` in their own terminal.
+
 ## 3. The backend stack
 Read `.satt/reference/stacks.md`. The framework is biased to .NET, but the human decides.
 - **Fresh start:** ask which stack, with .NET recommended, then TypeScript and Python, and say that other languages aren't compatible with Azure Functions. Mention it if the human's team clearly works in another compatible stack.
@@ -167,11 +169,11 @@ If the capabilities aren't decided yet, leave the placeholders, and add an agent
 5. List every file created, changed or deleted (`git status`).
 6. **Commit it all in one commit, after the human approves.**
    - Stage everything: `git add -A -- <those files>`.
-   - Mark the scripts executable, listing only files that exist (`.claude/hooks` is there with the Claude adapter only): `git add --chmod=+x -- tools/*.sh tools/stacks/*.sh .githooks/pre-commit .githooks/pre-push`, plus `.claude/hooks/*.sh`.
+   - Mark the scripts executable, listing only files that exist (`.claude/hooks` is there with the Claude adapter only): `git add --chmod=+x -- tools/*.sh tools/stacks/*.sh .githooks/pre-commit .githooks/pre-push .githooks/commit-msg`, plus `.claude/hooks/*.sh`.
    - Use the message `chore: install SaaSAllTheThings <version>` (or `upgrade to`). The body names the mode, the stack, and anything you inferred.
-7. **The pre-commit and pre-push hooks.**
+7. **The pre-commit, pre-push and commit-msg hooks.**
    - If the check passes, run `bash tools/setup-clone.sh`, which installs them. From then on a commit runs the check's fast tier, or the full tier when it's due, and a push the full tier, unless it changes only documentation (`.satt/rules.md` › Running the check).
-   - If the check fails or can't run, leave the hooks off and add an item: "Install the pre-commit and pre-push hooks once the check passes (`bash tools/setup-clone.sh`)".
+   - If the check fails or can't run, leave the hooks off and add an item: "Install the pre-commit, pre-push and commit-msg hooks once the check passes (`bash tools/setup-clone.sh`)".
    - If setup-clone exits 4, tell the human what it printed (an existing hook or `core.hooksPath` needs a manual line).
 8. **A temporary clone from the skill:** delete it. **Manual install:** offer to delete the SaaSAllTheThings folder from the app. Deleting it is recommended, since upgrades come from a fresh download or the plugin. If the human keeps it, leave it in `.git/info/exclude`.
 9. **Offer a "Development" section for the app's README:** clone, then `bash tools/setup-clone.sh`, then the commands.

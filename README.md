@@ -189,12 +189,14 @@ your-app/
 ├── .satt/workshops/            the workshop playbook: one file per workshop, agendas and methods
 ├── .satt/tasks.md              the TASKS.md item format
 ├── tools/check.sh, archcheck.awk, cfg.sh, stacks/   the check, and one profile per backend stack
-├── tools/setup-clone.sh        per clone: toolchain, dependencies, the pre-commit and pre-push hooks
+├── tools/records.sh            the records gate: a summary's exact lines, the human's approval of them, and the commit check
+├── tools/setup-clone.sh        per clone: toolchain, dependencies, the pre-commit, pre-push and commit-msg hooks
 ├── tools/stories.sh            whether the user stories are due for validation
 ├── tools/prototype.sh          a prototype's git steps: its worktree, branch and notes; list, harvest, remove
 ├── tools/ui_capture.sh, tools/ui/  screen capture, element map, layout lint, drawing reader, compare and verify (Node and Playwright)
-├── .githooks/pre-commit        scans for secrets on every commit (a scan that can't run blocks it), and runs the check before commits that touch what it counts: the fast tier, or the full tier when it's due (not in a prototype)
+├── .githooks/pre-commit        runs the records gate (not in a prototype) and scans for secrets on every commit (a scan that can't run blocks it), and runs the check before commits that touch what it counts: the fast tier, or the full tier when it's due (not in a prototype)
 ├── .githooks/pre-push          runs the check's full tier before a push, unless it changes only documentation, and refuses a push of commits from a prototype's checkout, and a prototype's proto/ branch or its commits under another name
+├── .githooks/commit-msg        asks a commit that carries approved record lines to name the approval (Approved: ...)
 ├── validation/README.md        how acceptance checks and feedback reports work
 │
 │  the framework's, Claude Code adapter: updated on upgrade
@@ -202,12 +204,13 @@ your-app/
 ├── .claude/agents/             builder (builds each item in a fresh context) · reviewer and researcher (read-only)
 ├── .claude/hooks/              runs the check's fast tier before a turn ends, for a session that changed code; blocks risky
 │                               git and Azure commands; asks you before framework files change or an ADR is
-│                               accepted; keeps out of director/; says at session start when the project
+│                               accepted; records your approval of a summary and stops record writes no approval
+│                               covers; keeps out of director/ and .git; says at session start when the project
 │                               is behind the latest release and which processes outlived the shell that
 │                               started them
 └── .claude/settings.json       permissions, hooks, timeouts
 ```
-Machine-local and gitignored: `.satt/state/` (check logs and caches), `.claude/settings.local.json`, `product/ui/captures/`, `tools/ui/node_modules/` and `tools/ui/.auth/` (test users' saved sign-ins).
+Machine-local and gitignored: `.satt/state/` (check logs, caches and the approvals of record summaries), `.claude/settings.local.json`, `product/ui/captures/`, `tools/ui/node_modules/` and `tools/ui/.auth/` (test users' saved sign-ins).
 
 ### The architecture, briefly
 The full reference is in `.satt/reference/`, one topic per file; the assistant reads the topics an item touches.
@@ -226,7 +229,8 @@ The full rules are in `.satt/rules.md`, and the assistant reads them every sessi
 - **The framework decides the architecture.** A build that can't comply stops and asks; deviations are ADRs you accept.
 - **Each fact lives in one place,** and is updated in the same change that makes it untrue.
 - **Done means the check passes,** and the work is committed only with your approval.
-- **Guarded commands:** in Claude Code, force-push, `reset --hard`, `--no-verify`, deleting Azure resources, reading Key Vault secrets and creating client secrets are blocked by a hook. Deploys and cloud changes ask you first.
+- **Guarded commands:** in Claude Code, force-push, `reset --hard`, `--no-verify`, deleting Azure resources, reading Key Vault secrets and creating client secrets are blocked by a hook. So are `git cherry-pick`, `revert`, `rebase` and `am`, which commit past the records gate, writes into `.git`, and approving a record summary from the assistant's shell. Deploys and cloud changes ask you first.
+- **Guarded records:** a commit that changes the PRD, the decisions, an ADR that isn't just proposed, a confirmed user story, or the items (one added, moved on from `proposed` or removed before it's done, or with changed outcomes) is refused unless you approved a summary with exactly those lines. In Claude Code you approve with a message that is only an approval word (`ok`, `approve`, `yes` or your own `[approval] words`) or the Approve option of a question; with another assistant, and for an edit of your own, with `bash tools/records.sh approve` in your own terminal.
 
 ### Context and token use
 
