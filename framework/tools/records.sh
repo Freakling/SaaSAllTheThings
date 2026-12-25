@@ -42,7 +42,7 @@
 # every line but Note: lines of an item added or moved on from proposed, unless it is proposed or a bug [records] bugs
 # frees (cited by default: its PRD: names a heading of the PRD outside Open Questions, or its Stories: a confirmed
 # story; all; none), a changed Done when, Repro or Question, an item moved back to proposed, and an item removed that
-# isn't done; every line of the [records] and [approval] sections of tools/check.cfg. In the PRD, the stories and an ADR a
+# isn't done; every line of the [records], [approval] and [deploy] sections of tools/check.cfg ([deploy] is read by the command guard). In the PRD, the stories and an ADR a
 # line is placed by the path of headings above it: a line whose text stays but whose path changed is a move (removed and
 # added). A plain rename (one heading changed, same place and level, nothing else in the headings changed) moves
 # nothing; any other change to the headings lists every line it re-homes. Status changes, sizes, other fields, Note:
@@ -510,7 +510,7 @@ function stories(p,   i, ol, nw) {
   if (nw != "" && (ol == "" || lvval(ol) != lvval(nw))) pc(p, "+", nw, "", "the Last validated line")
   if (ol != "" && (nw == "" || lvval(ol) != lvval(nw))) pc(p, "-", ol, "", "the Last validated line")
 }
-# cfgsec: the lines of [records] and [approval], keyed by their section. A line is cut at its first ; and stripped to
+# cfgsec: the lines of [records], [approval] and [deploy], keyed by their section. A line is cut at its first ; and stripped to
 # find a section header, as read_settings does (strip: space, tab, CR, form feed, vertical tab). In a tools/check.cfg
 # HEAD does not have (NEWF), a comment and a setting written with its default value change nothing, so they are left out.
 function strip(s) { sub(/^[ \t\r\f\v]+/, "", s); sub(/[ \t\r\f\v]+$/, "", s); return s }
@@ -519,7 +519,7 @@ function cfgsec(A, n, B,   i, t, sec, m) {
   for (i = 1; i <= n; i++) {
     t = A[i]; sub(/;.*$/, "", t); t = strip(t)
     if (t ~ /^\[.*\]$/) { sec = substr(t, 2, length(t) - 2); continue }
-    if (sec != "records" && sec != "approval" || strip(A[i]) == "") continue
+    if (sec != "records" && sec != "approval" && sec != "deploy" || strip(A[i]) == "") continue
     if (NEWF && (t == "" || cfgdef(sec, t))) continue
     B[++m] = "[" sec "]\034" rs(A[i])
   }
@@ -527,6 +527,7 @@ function cfgsec(A, n, B,   i, t, sec, m) {
 }
 function cfgdef(sec, t) {
   sub(/[ \t\f\v]*=[ \t\f\v]*/, "=", t); gsub(/[ \t]*,[ \t]*/, ", ", t)
+  if (sec == "deploy") return (t == "dev-apps=")
   if (sec == "approval") return (t == "words=" || t == "words=godkänt, godkänd, approve, approved, ok, ja, yes, kör")
   if (t ~ /^(bugs|prd|decisions|stories|tasks)=$/) return 1
   return (t == "bugs=cited" || t == "prd=product/prd.md" || t == "decisions=product/decisions.md" || t == "stories=product/user-stories.md" || t == "tasks=TASKS.md")

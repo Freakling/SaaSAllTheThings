@@ -3,8 +3,8 @@
 # `bash tools/setup-clone.sh` installs a small hook in .git/hooks that runs this file.
 #
 # First of all, on every commit but a prototype's, it runs the records gate, `bash tools/records.sh check`: a staged
-# change to the PRD, the decisions, an ADR that is more than proposed, a confirmed user story, an item or the [records]
-# and [approval] settings that no approval of the human's covers blocks the commit, and it names the lines and what to
+# change to the PRD, the decisions, an ADR that is more than proposed, a confirmed user story, an item or the [records],
+# [approval] and [deploy] settings that no approval of the human's covers blocks the commit, and it names the lines and what to
 # do. It comes before the scan and the check, so a refused commit waits for neither, and it needs only git and awk.
 #
 # On every commit, whatever is staged, it scans for secrets (the check's secrets rule, run alone as

@@ -453,5 +453,18 @@ fs.writeFileSync(factsFile, facts);
 const budget = async (contextTokenBudget) => (await hooks.before_prompt_build({}, { agentId: "a", contextTokenBudget }))?.appendSystemContext;
 check("the prompt hook cuts by the window OpenClaw gives it", (await budget(32768)).includes("This text stops here") && !(await budget(200000)).includes("This text stops here"));
 
+// Code for a dev app that [deploy] dev-apps names passes without a question once the setting is committed, not before.
+const cfgFile = path.join(app, "tools", "check.cfg"), publish = { command: "func azure functionapp publish func-orders-dev" };
+const deployAsks = (r) => r?.requireApproval?.description.includes("run func azure") === true;
+fs.writeFileSync(cfgFile, fs.readFileSync(cfgFile, "utf8").replace(/^dev-apps =.*$/m, "dev-apps = func-orders-dev"));
+let publishes = await call("exec", publish);
+check("a deploy to a dev app asks while [deploy] dev-apps isn't committed", deployAsks(publishes), publishes ?? "passed");
+const commit = (...args) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { cwd: app, encoding: "utf8" });
+commit("add", "tools/check.cfg"); const made = commit("commit", "-qm", "settings", "--", "tools/check.cfg");
+publishes = await call("exec", publish);
+check("and passes without a question from the last commit", made.status === 0 && publishes === undefined, publishes ?? made.stderr);
+publishes = await call("exec", { command: "func azure functionapp publish func-orders-test" });
+check("another app still asks", deployAsks(publishes), publishes ?? "passed");
+
 for (const dir of [home, claw, proto]) fs.rmSync(dir, { recursive: true, force: true });
 process.exit(failed ? 1 : 0);

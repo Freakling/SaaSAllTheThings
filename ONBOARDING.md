@@ -2,7 +2,9 @@
 
 SaaSAllTheThings builds a B2B SaaS from scratch, or turns a working proof of concept or an existing app into a mature, multi-tenant SaaS. Follow these steps to install it into the app's repository, or to upgrade it. Work from a session opened in the app's repository root. You need to be able to run bash; on Windows, Git Bash.
 
-The human makes every product, stack and ownership decision; you gather, propose and write. Ask choices as multiple-choice questions when your tool supports them, with your recommendation first.
+The human makes every product, stack and ownership decision; you gather, propose and write. Ask choices as multiple-choice questions when your tool supports them, with your recommendation first. Use plain words with them, and explain a term the first time you use it.
+
+It is one flow for every assistant: step 1 finds out which assistants will work on the app, step 2 installs for those, steps 3 to 10 are the same for all and end in one commit, and step 11 sets up OpenClaw where it is one of them. With OpenClaw, onboarding is done when the doctor, a script that checks the setup, finds nothing to fix.
 
 `$SATT` below is the SaaSAllTheThings folder:
 - With the Claude Code plugin, it's `${CLAUDE_PLUGIN_ROOT}`.
@@ -17,10 +19,13 @@ The human makes every product, stack and ownership decision; you gather, propose
    - **upgrade:** `.satt/manifest` exists.
    - **existing app:** source code without SaaSAllTheThings: a proof of concept, or an app in use. It becomes a mature SaaS area by area; an assessment (`.satt/procedures/assess.md`) often comes first.
    - **fresh start:** no source code yet (documents are fine). The SaaS is built from scratch.
-5. **Assistant adapters.** For a first install, ask which assistants will work on the app. The answer is `claude`, the default, or `none`; the core works through `AGENTS.md`. An upgrade keeps the earlier choice.
+5. **Assistants.** An assistant here is the AI program the human works with. SaaSAllTheThings has an adapter (the files that make its rules, skills and guards work there) for two: Claude Code, and OpenClaw, an assistant that runs on a machine of the human's and that they chat with. Any other assistant works from `AGENTS.md`, without guards.
+   1. **Detect.** Run `bash "$SATT/install.sh" --detect .`. It installs nothing, and says for each of the two whether it finds it on this machine or in the project, and what it found. You count too, as the assistant you are. OpenClaw may run as another user of the machine, where the script can't see it, so ask.
+   2. **Confirm.** Tell the human what was found, and let them choose who will work on the app: `claude`, `openclaw`, `claude,openclaw` for both, or `none` for only other assistants. Don't install for one just because it was found.
+   3. **An upgrade** keeps the earlier choice (the `# tools` line of `.satt/manifest`). Offer an assistant that was found and isn't in it.
 
 ## 2. Install the files
-Run `bash "$SATT/install.sh" --tools <claude|none> .` for a first install. For an upgrade, run `bash "$SATT/install.sh" .` without `--tools`. Then read its report.
+Run `bash "$SATT/install.sh" --tools <claude|openclaw|claude,openclaw|none> .` for a first install, with the answer from step 1. For an upgrade, run `bash "$SATT/install.sh" .` without `--tools`, or with all the assistants named when the human adds one. Then read its report.
 - **`CONFLICTS`** (`<file>.satt-new`) mean the project already had its own version of a framework file:
   - `.claude/settings.json`: merge it, keeping the project's permissions, hooks and env and adding the framework's.
   - Anything else: show the human the difference and ask.
@@ -32,12 +37,12 @@ Run `bash "$SATT/install.sh" --tools <claude|none> .` for a first install. For a
   - `TASKS.md` and a requirements document convert to the seeds' formats (`TASKS.md`, `product/prd.md`), keeping their content.
   - `product/user-stories.md` keeps its stories and gains what the seed has and it lacks: the Next ID and Last validated line, the value and Roles sections (its roles are matched to the personas in PRD › Personas and Roles, by the same names; a role that isn't one goes to the human, who makes it a new persona or renames the role), and a Confirmed column (`unconfirmed` until the human confirms each story). Columns of its own stay. Its IDs are renumbered to `US-<n>` only if the human agrees.
 - **Upgrade mode:** Read the CHANGELOG entries newer than the old version (the install report names it). Summarise them for the human: what changed in the framework, and what the "Upgrade steps" will do to the project's own files (AGENTS.md, TASKS.md, etc.). Then ask which mode to use: recommend Fast for routine upgrades:
-  - **Fast (recommended):** carry out the CHANGELOG "Upgrade steps" only; run step 4 if `bash tools/check.sh` exits 3; then go to step 10.
+  - **Fast (recommended):** carry out the CHANGELOG "Upgrade steps" only; run step 4 if `bash tools/check.sh` exits 3; then go to step 10, and from there to step 11 with OpenClaw, since an upgrade changes its plugin too.
   - **Full:** carry out the CHANGELOG "Upgrade steps", then re-run steps 3-9 as if a fresh install, reading existing files rather than creating them, confirming inferred content with the human, and asking all the questions a fresh install asks. Use this after many accumulated versions, when onboarding a new contributor, or when the human wants a thorough review.
 
   Every CHANGELOG entry must include "Upgrade steps" that bring existing projects to the same capability level as a fresh install of that version. Fast mode carries them out; Full mode also re-verifies everything else.
 
-  A change to the PRD, the decisions, an ADR that isn't just proposed, the items or the `[records]` and `[approval]` settings made during an upgrade is a record change like any other: it goes through an approved summary (`.satt/procedures/design.md` › Summary and approval), and the commit refuses it otherwise. In Claude Code the hook wiring is read when a session starts, so the approval hook works from the next session after the upgrade that installs it; until then the human approves with `bash tools/records.sh approve <id>` in their own terminal.
+  A change to the PRD, the decisions, an ADR that isn't just proposed, the items or the `[records]`, `[approval]` and `[deploy]` settings made during an upgrade is a record change like any other: it goes through an approved summary (`.satt/procedures/design.md` › Summary and approval), and the commit refuses it otherwise. In Claude Code the hook wiring is read when a session starts, so the approval hook works from the next session after the upgrade that installs it; until then the human approves with `bash tools/records.sh approve <id>` in their own terminal.
 
 ## 3. The backend stack
 Read `.satt/reference/stacks.md`. The framework is biased to .NET, but the human decides.
@@ -135,8 +140,13 @@ Walk the human through the defaults, and record only the workflow differences in
 - The director owns the product, priorities, customers and integrations' business rules, and accepts ADRs.
 - The agent owns code, tests, infrastructure as code and the records.
 - Commits: the agent proposes and the human approves. Pushes happen when the human asks, or never if there's no remote.
-- Deploys: dev with the human's approval each time, prod by the human (`release.md`). Ask whether dev deploys may run without asking each time.
-- **Model sizing** (recommended on): first check that this tool can both spawn a builder subagent and specify its model per call (in Claude Code: yes; if the tool cannot: skip this step and write `Model sizing: off` in AGENTS.md › Project rules). If supported, read the defaults from `.satt/procedures/refresh-model-sizing.md` › Propose defaults. Present them to the human, ask to confirm or adjust, then write the confirmed block to AGENTS.md › Project rules:
+- Deploys (putting a version of the app in one of its environments in Azure, such as dev, for trying things, or prod, which the customers use): the assistant asks before every one, and production is the human's to run (`release.md`).
+  - **Ask once:** "May new code go to your own dev environment without asking you each time?" The default is no.
+  - **No,** or the function apps have no names yet: leave `tools/check.cfg` › `[deploy] dev-apps` empty. They can ask for it later.
+  - **Yes:** ask for the exact names of the dev environment's function apps, and write them there, with commas between them. A name counts only when it has `dev` as a word of its own, such as `func-orders-dev`, and names no other environment.
+  - **Say what it covers:** new code for those apps, and nothing else. Changes to the infrastructure (the Azure resources themselves), `azd` commands, and anything for test, staging or production still ask.
+  - It works from the commit that holds it, since the guard (the script that judges each command before it runs) reads the setting from the last commit. A later change to it needs the human's approval, as the `[records]` settings do.
+- **Model sizing** (recommended on) builds small items with a cheaper model and large ones with a stronger one. OpenClaw's models have a block of their own, chosen in step 11; this one is for Claude Code or another assistant, so skip it when OpenClaw is the only one. First check that this tool can both spawn a builder subagent and specify its model per call (in Claude Code: yes; if the tool cannot: skip this step and write `Model sizing: off` in AGENTS.md › Project rules). If supported, read the defaults from `.satt/procedures/refresh-model-sizing.md` › Propose defaults. Present them to the human, ask to confirm or adjust, then write the confirmed block to AGENTS.md › Project rules:
   ```
   Model sizing: on
   - XS: claude-haiku-4-5-20251001
@@ -154,8 +164,8 @@ Ask once whether the director wants to design screens by drawing over screenshot
 - **No:** nothing changes; the agent lays out screens. Capture, the layout lint and the catalog still work. No open question and no item is added: drawing is optional, never a prerequisite.
 
 ### Protected workspace
-If the director wants a space the agent will never touch (screen drawings, mockups, brand assets, notes, third-party API specs), offer to create `director/`. The agent reads files there for context but never creates, modifies or deletes anything inside it (`.satt/rules.md` › Protected space; in Claude Code a hook blocks it). If they want it:
-1. Create `director/` and `director/README.md` saying what it is and that the agent won't touch it, and `director/ui/` if they design screens by drawing.
+If the director wants a space the agent will never touch (screen drawings, mockups, brand assets, notes, third-party API specs), offer to create `director/`. The agent reads files there for context but never creates, modifies or deletes anything inside it (`.satt/rules.md` › Protected space; in Claude Code and OpenClaw a guard blocks it). If they want it:
+1. Run `bash "$SATT/install.sh" --director .`, or `bash "$SATT/install.sh" --director-ui .` if they design screens by drawing, which adds `director/ui/`. It makes the folder and a `README.md` that says what it is and that the agent won't touch it, only where they're missing. Don't make them with your own tools: the guards refuse an assistant's writes in `director/`.
 2. Ask whether to gitignore it (for large binary assets) or commit it (for drawings and notes). Update `.gitignore` accordingly.
 
 ## 9. Feedback template
@@ -184,14 +194,14 @@ If the capabilities aren't decided yet, leave the placeholders, and add an agent
 9. **Offer a "Development" section for the app's README:** clone, then `bash tools/setup-clone.sh`, then the commands.
 10. **Tell the human:**
    - what needs their confirmation (inferred PRD text, unconfirmed user stories, open questions, `Decide:` items, human items);
-   - how to use it: "do the next task", "plan the next stage", "let's work out <capability>", "validate the user stories", "let me try … in a prototype", "add the Navision integration", "which UI tech for the Windows client?", "research which Azure service fits…", "prepare an acceptance check", "process this feedback", "release to dev", "run a security assessment", "check the docs are aligned", "capture the screens" (in Claude Code also `/next-task`, `/roadmap`, `/design`, `/prototype`, `/integrate`, `/architect`, `/research`, `/ui-design`, `/acceptance`, `/feedback`, `/release`, `/security`, `/align`, `/tenant`, `/prune`, and `/drift-reset`, which only the human starts, when `/align` keeps finding the same conflict);
+   - how to use it: "do the next task", "plan the next stage", "let's work out <capability>", "validate the user stories", "let me try … in a prototype", "add the Navision integration", "which UI tech for the Windows client?", "research which Azure service fits…", "prepare an acceptance check", "process this feedback", "release to dev", "run a security assessment", "check the docs are aligned", "capture the screens" (the same words work in every assistant; in Claude Code also `/next-task`, `/roadmap`, `/design`, `/prototype`, `/integrate`, `/architect`, `/research`, `/ui-design`, `/acceptance`, `/feedback`, `/release`, `/security`, `/align`, `/tenant`, `/prune`, and `/drift-reset`, which only the human starts, when `/align` keeps finding the same conflict);
    - with the Claude adapter: to restart Claude Code, because skills, hooks and permissions load when a session starts;
    - that every new clone needs `bash tools/setup-clone.sh`.
-11. With `openclaw` among the assistants (the `# tools` line of `.satt/manifest`), go on to step 11. Onboarding isn't done before the doctor passes.
+11. With `openclaw` among the assistants (the `# tools` line of `.satt/manifest`), go on to step 11. Onboarding isn't done before the doctor finds nothing to fix. Otherwise it is done here.
 
 ## 11. OpenClaw (only when it is one of the assistants)
 
-OpenClaw is an AI assistant that runs on a machine and that you chat with. An app has its adapter when it was installed with `install.sh --tools openclaw` or `--tools claude,openclaw`. OpenClaw then needs a plugin (an add-on that gives it the rules and runs the guards, the scripts that stop risky commands) and four agents (assistants of its own, each with a name) in its config, outside the project: the agent the human talks to and the builder, reviewer and researcher it starts. That config belongs to the human. Everything here runs as the user OpenClaw runs as; when that is another user than yours, the human runs the commands there and tells you what they printed.
+Step 2 put the files in the project. OpenClaw also needs a plugin (an add-on that gives it the rules and runs the guards, the scripts that stop risky commands) and four agents (assistants of its own, each with a name) in its config, outside the project: the agent the human talks to and the builder, reviewer and researcher it starts. That config belongs to the human. Everything here runs as the user OpenClaw runs as; when that is another user than yours, the human runs the commands there and tells you what they printed.
 
 1. **Name the agent.** Propose a short id, such as the app's name, and let the human choose. An agent that already works in this project keeps its id.
 2. **Programs.** Run `node .openclaw/setup.mjs --agent <id>`. It changes nothing in OpenClaw. It lists the programs the workflow and the app's stack need, such as Git, bash, Node and the .NET SDK, each with the folder it is in on this machine, and the optional ones such as the Azure CLI. OpenClaw often runs with a shorter list of program folders than a terminal has, so these folders are saved for these agents. Show the human the list and have them confirm it:
@@ -202,5 +212,9 @@ OpenClaw is an AI assistant that runs on a machine and that you chat with. An ap
    - **Print:** they run the commands themselves.
    - **Apply:** you run `node .openclaw/setup.mjs --agent <id> --apply`. Only after their answer.
 4. **Restart.** The human runs `openclaw gateway restart` (the gateway is OpenClaw's background program): it stops what their other agents are doing, so never run it for them.
-5. **Test the models and the setup.** Run `node .openclaw/doctor.mjs --models`. It runs each model the project uses through five short scenarios, which takes a while with a local model and costs tokens with a paid one: say so first. A model needs a context window (the text it can hold at once) of 64K tokens or more. A model that doesn't pass can read and answer, not build.
-6. **First session.** Ask the human to send the agent a message, such as "What's next?", and run `node .openclaw/doctor.mjs` again. Fix what it names until it ends with "All good", and tell the human about each `WARN`.
+5. **Choose the models.** A model is the AI itself, and OpenClaw can use several, each named `provider/model`. `openclaw models list` prints them. Ask which ones may build here: one for every item size is fine, or a cheaper one for small items and a stronger one for large ones. Each needs a context window (the text it can hold at once) of 64K tokens or more, set in the model's server and in OpenClaw's `contextWindow` for it: with less, the rules and procedures alone fill it.
+6. **Test them.** For each chosen model, and for the one these agents have by default, run `node .openclaw/doctor.mjs --model <provider/model>`. It takes the model through five short scenarios, which takes a while with a local model and costs tokens with a paid one: say so first. A model that doesn't pass can read and answer, not build. The human can choose another, or let it build anyway with `node .openclaw/doctor.mjs --build-anyway <provider/model>`, which they run themselves; say what the test found it misses.
+7. **Write the sizes down.** Follow `.satt/procedures/refresh-model-sizing.md` for OpenClaw: it proposes a model for each item size and, once the human confirms, writes the `Model sizing for OpenClaw` block in AGENTS.md › Project rules. Commit it with the human's approval.
+8. **First session.** Ask the human to send the agent a message, such as "What's next?", and run `node .openclaw/doctor.mjs` again. It now also sees that the guards were active in that session, that the git identity is unchanged and that the session left nothing behind.
+9. **Tell the human about OpenClaw's own question.** Beside the guards, OpenClaw asks about a program it hasn't been allowed to run before. An answer that allows it for good is theirs to give, and the guards still judge every command after it. That goes for a deploy `[deploy] dev-apps` lets through too.
+10. **Done** when the doctor ends with "All good". Fix what it names until it does, and tell the human about each `WARN`.

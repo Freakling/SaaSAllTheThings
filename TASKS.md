@@ -4,9 +4,16 @@ This is SaaSAllTheThings' own work queue, for developing the framework itself. I
 
 Item format: `framework/.satt/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T69 · B11 · R1
+**Next IDs:** T70 · B11 · R1
 
 ## Queue
+
+### T69 · One onboarding for Claude Code and OpenClaw, and dev deploys without a prompt when the director says so · done · M · agent
+- Touches: ONBOARDING.md, README.md, install.sh, framework/.claude/hooks/guard-commands.sh, framework/tools/records.sh, framework/.githooks/pre-commit, framework/.satt/rules.md, framework/.satt/procedures/release.md, skills/saas-design-session/references/rules.md, project/tools/check.cfg, project/AGENTS.md, examples/order-desk/tools/check.cfg, tests/openclaw-plugin.mjs, selftest.sh, CHANGELOG.md, TASKS.md
+- Done when: onboarding detects the assistants, has the user confirm them, and ends when the doctor finds nothing to fix (check) · one item goes from onboarding to an approved commit in Claude Code and in OpenClaw on a throwaway project (check) · `[deploy] dev-apps` in `tools/check.cfg` lets code go to the dev function apps it names without a prompt, read from the last commit and kept by the records gate, off by default, and nothing else goes without one (test) · the selftest passes (check)
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development T377
 
 ### T68 · In OpenClaw: a workspace for temporary files, no memory, and programs the agents can find · done · L · agent · high
 - Touches: framework/.openclaw/setup.mjs, doctor.mjs, openclaw.mjs, programs.mjs, plugin/core.js and plugin/index.js, ONBOARDING.md, README.md, PRIVACY.md, tests/openclaw-plugin.mjs, tests/openclaw-scripts.mjs, selftest.sh, CHANGELOG.md, TASKS.md

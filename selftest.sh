@@ -909,6 +909,32 @@ expect_line "and OpenClaw by its folder" "^openclaw: yes [(].*/.openclaw exists[
 [ "$(ls -A "$work/detect-app")" = .git ] && ok "and installs nothing" || bad "and installs nothing" "$(ls -A "$work/detect-app")"
 out="$(HOME="$work" CLAUDE_CONFIG_DIR= OPENCLAW_STATE_DIR= PATH="/usr/bin:/bin" bash "$src/install.sh" --detect "$work/detect-app" 2>&1)"
 expect_line "it says when an assistant isn't there" "^openclaw: no$" "$out"
+# --director makes director/ and its README for onboarding, only where they are missing, and installs nothing. The guards let its
+# commands through, exactly as ONBOARDING.md writes them (the assistant's own writes there are refused).
+dir_app="$work/director-app"; mkdir -p "$dir_app"
+out="$(bash "$src/install.sh" --director "$dir_app" 2>&1)"; expect_status "makes director/ without installing" 0 $? "$out"
+[ -s "$dir_app/director/README.md" ] && [ ! -e "$dir_app/director/ui" ] && [ "$(ls -A "$dir_app")" = director ] \
+  && ok "--director makes director/ and its README, and nothing else" || bad "--director makes director/ and its README, and nothing else" "$(ls -AR "$dir_app")"
+echo "my own" > "$dir_app/director/README.md"; echo sketch > "$dir_app/director/notes.md"
+out="$(cd "$dir_app" && bash "$src/install.sh" --director-ui . 2>&1)"; expect_status "adds director/ui/ when asked" 0 $? "$out"
+[ -d "$dir_app/director/ui" ] && [ "$(cat "$dir_app/director/README.md" "$dir_app/director/notes.md")" = "my own
+sketch" ] && ok "--director-ui adds director/ui/ and leaves what is in director/" || bad "--director-ui adds director/ui/ and leaves what is in director/" "$(ls -AR "$dir_app")"
+_dc_bad=""
+for c in "$(grep -o 'bash "\$SATT/install\.sh" --director \.' "$src/ONBOARDING.md" | head -n 1)" "$(grep -o 'bash "\$SATT/install\.sh" --director-ui \.' "$src/ONBOARDING.md" | head -n 1)"; do
+  [ -n "$c" ] || { _dc_bad="$_dc_bad; ONBOARDING.md lacks a command"; continue; }
+  c="${c//\"/\\\"}"
+  o="$(cd "$dir_app" && printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$c" | bash "$src/framework/.claude/hooks/guard-commands.sh" 2>&1)" && [ -z "$o" ] || _dc_bad="$_dc_bad; $c: $o"
+done
+[ -z "$_dc_bad" ] && ok "the command guard passes ONBOARDING.md's commands that make director/" || bad "the command guard passes ONBOARDING.md's commands that make director/" "$_dc_bad"
+# One onboarding for both: it detects, has the human confirm, installs for the chosen ones, and ends with the doctor.
+_ob="$src/ONBOARDING.md"; _ob_bad=""; _ob_at=0
+for c in 'bash "$SATT/install.sh" --detect .' '**Confirm.** Tell the human what was found' '--tools <claude|openclaw|claude,openclaw|none> .' '`tools/check.cfg` › `[deploy] dev-apps`' \
+  '## 11. OpenClaw' 'node .openclaw/setup.mjs --agent <id>' 'node .openclaw/doctor.mjs --model <provider/model>' '`Model sizing for OpenClaw` block' '**Done** when the doctor ends with "All good"'; do
+  _ob_n="$(awk -v from="$_ob_at" -v s="$c" 'NR >= from && index($0, s) { print NR; exit }' "$_ob")"
+  [ -n "$_ob_n" ] && _ob_at="$_ob_n" || _ob_bad="$_ob_bad; $c"
+done
+[ -z "$_ob_bad" ] && ok "onboarding detects the assistants, has them confirmed, asks about dev deploys and ends with the doctor, in that order" \
+  || bad "onboarding detects the assistants, has them confirmed, asks about dev deploys and ends with the doctor, in that order" "missing or out of order:$_ob_bad"
 # --tools picks the assistant adapters. OpenClaw's skills are copies of the Claude ones, made by the installer.
 tools_app="$work/tools-both"; new_repo "$tools_app"
 out="$(bash "$src/install.sh" --tools claude,openclaw "$tools_app" 2>&1)"; expect_status "installs for Claude Code and OpenClaw" 0 $? "$out"
@@ -4314,7 +4340,7 @@ asks_of() { # asks_of <folder> <command> [tool]: prints ask, pass, director (blo
   o="$(cd "$1" && printf '{"tool_name":"%s","tool_input":{"command":"%s"}}' "${3:-Bash}" "$JSON_STR" \
     | CLAUDE_PROJECT_DIR="${ASKS_ROOT:-$_ak}" bash "$src/framework/.claude/hooks/guard-commands.sh" 2>"$err")"; rc=$?
   if [ "$rc" -eq 2 ] && grep -q "director/ is the director's own workspace" "$err"; then echo director
-  elif [ "$rc" -ne 0 ]; then echo "exit $rc"; elif [[ $o == *'"permissionDecision":"ask"'* ]]; then echo ask; else echo pass; fi
+  elif [ "$rc" -ne 0 ]; then echo "exit $rc"; elif [[ $o == *'"permissionDecision":"ask"'* ]]; then echo ask; elif [[ $o == *'"permissionDecision":"allow"'* ]]; then echo allow; else echo pass; fi
 }
 asks_case() { # asks_case <ask|pass|director|exit 2|block> <folder> <command> [tool] (block: refused by any rule)
   _ak_n=$((_ak_n + 1))
@@ -4360,12 +4386,48 @@ for c in 'az deployment group create -g rg-app-dev -p infra/env/dev.bicepparam' 
   'az functionapp list' 'az functionapp config appsettings set -g rg -n app --settings A=b' 'az ad app create --display-name x' 'az role assignment create --assignee x --role y' 'az role --help' 'az keyvault list' 'az keyvault set-policy -n kv' \
   'az cosmosdb show -n x -g rg' 'az servicebus queue list' 'az storage blob list -c x' 'az --only-show-errors storage account list' 'az -o json role assignment list' 'AZ.CMD Role assignment list' '/usr/bin/az ad signed-in-user show' \
   'azd up' 'azd deploy' 'azd deploy -e dev' 'azd env list' 'azd env get-values -e prod' 'azd provision --preview' 'azd --help' 'azd.exe version' 'func azure functionapp publish app-dev' 'func azure functionapp list-functions app' \
-  'git status && azd up' 'timeout 200 az role assignment list' 'bash -c "az storage account list"' 'x=$(az ad signed-in-user show)' 'az account show && az role assignment list' $'cd infra\naz deployment sub list' \
+  'git status && azd up' 'timeout 200 az role assignment list' 'bash -c "az storage account list"' 'x=$(az ad signed-in-user show)' 'x=$(func azure functionapp publish app-prod)' 'az account show && az role assignment list' $'cd infra\naz deployment sub list' \
   'git restore src/a.txt' 'git restore --staged src/a.txt' 'git restore --help' 'git checkout -- src/a.txt' 'git checkout -q -- src/a.txt' 'git -c core.quotePath=false status' 'git -C sub -c color.ui=never log' 'git status; git restore src/a.txt'; do asks_case ask "$_ak" "$c"; done
 for c in 'az role assignment list' 'azd up' 'func azure functionapp publish app-dev' 'git restore a' 'git checkout -- a' 'git -c color.ui=never status'; do asks_case ask "$_ak" "$c" PowerShell; done
 for c in 'az account show' 'az login' 'az group list' 'az bicep build -f infra/main.bicep' 'az group create -n role -l westeurope' 'az monitor metrics list --resource storage' 'azd' 'func start' 'func new --name azure' 'git checkout topic' 'git checkout HEAD -- src/a.txt' \
   'git checkout -b x' 'git -C sub status' 'git log --oneline -- restore' 'git commit -m "azd up, az role and git restore"' 'grep -rn "azd up" docs' 'echo az storage' 'bicep build infra/main.bicep' 'ls azd' 'cat az/role.md'; do asks_case pass "$_ak" "$c"; done
 for c in 'azd down' 'az storage account delete -n x' 'az keyvault secret show -n s --vault-name v' 'az ad sp credential reset --id 1' 'az deployment group create -g rg -f m.bicep --mode Complete' 'git -c core.hooksPath=/dev/null commit -m x'; do asks_case 'exit 2' "$_ak" "$c"; done
+wait
+# [deploy] dev-apps: code for a dev function app it names in the last commit goes without a question, in the forms the guard reads
+# whole. The setting is read as the records gate reads it, and names that aren't dev's never count.
+_dv="$work/dev-deploy"; mkdir -p "$_dv/tools" "$_dv/src"; (cd "$_dv" && git init -q -b main && git config core.autocrlf false) >/dev/null 2>&1
+dv_cfg() { printf "$1" > "$_dv/tools/check.cfg"; (cd "$_dv" && git add -A && git_q commit -qm "$2") >/dev/null 2>&1; }
+dv() { ASKS_ROOT="$_dv" asks_case "$1" "$_dv" "$2" "${3:-Bash}"; }
+_dv_pub='func azure functionapp publish func-orders-dev'
+dv ask "$_dv_pub"; wait   # no commit yet
+dv_cfg '[deploy]\ndev-apps =\n' empty; dv ask "$_dv_pub"; wait
+printf '[deploy]\ndev-apps = func-orders-dev\n' > "$_dv/tools/check.cfg"; dv ask "$_dv_pub"; wait   # the working copy
+git -C "$_dv" add -A; dv ask "$_dv_pub"; wait   # nor staged
+dv_cfg '; dev-apps = func-note-dev\n[records]\ndev-apps = func-records-dev\n[deploy] ; mine\ndev-apps = Func-Orders-Dev, dev-pay  func-product-dev, func-dev-test, func-orders-prod, func-orders, func-staging-dev, func-orders-developer ; func-cut-dev\n' settings
+printf '[deploy]\ndev-apps =\n' > "$_dv/tools/check.cfg"   # what the working copy says changes nothing
+for c in "$_dv_pub" 'func azure functionapp publish FUNC-ORDERS-DEV --build remote' "$_dv_pub --typescript --no-build" 'cd src && func azure functionapp publish dev-pay --dotnet-isolated' \
+  'func azure functionapp publish func-product-dev' 'az functionapp deployment source config-zip -g rg-orders-dev -n func-orders-dev --src out/a.zip' \
+  'az functionapp deployment source config-zip --resource-group rg --name func-orders-dev --src C:/x/a.zip --build-remote true --timeout 600' 'az functionapp deploy -g rg -n dev-pay --src-path a.zip --type zip -o none'; do dv allow "$c"; done
+dv allow "$_dv_pub" PowerShell
+for c in 'func azure functionapp publish func-dev-test' 'func azure functionapp publish func-orders-prod' 'func azure functionapp publish func-orders' 'func azure functionapp publish func-staging-dev' 'func azure functionapp publish func-orders-developer' \
+  'func azure functionapp publish func-cut-dev' 'func azure functionapp publish func-note-dev' 'func azure functionapp publish func-records-dev' 'func azure functionapp publish func-other-dev' 'func azure functionapp publish' \
+  "$_dv_pub --slot production" "$_dv_pub --slot dev" "$_dv_pub --subscription x" "$_dv_pub --publish-local-settings" "$_dv_pub -i -y" "$_dv_pub --show-keys" "$_dv_pub func-orders-prod" "$_dv_pub --build" \
+  "$_dv_pub; func azure functionapp publish func-orders-prod" "$_dv_pub && func azure functionapp publish func-other-dev" "$_dv_pub | tee log" "$_dv_pub > log" "$_dv_pub &" "cd src; $_dv_pub" "cd - && $_dv_pub" "cd src && cd .. && $_dv_pub" \
+  "echo x && $_dv_pub" "AZURE_CONFIG_DIR=x $_dv_pub" "timeout 200 $_dv_pub" "./$_dv_pub" 'func.cmd azure functionapp publish func-orders-dev' "bash -c \"$_dv_pub\"" "git status; bash -c '$_dv_pub'" "echo \$($_dv_pub)" "x=\`$_dv_pub\`" 'func azure functionapp publish "func-orders-dev"' 'func azure functionapp publish $APP' \
+  'func azure functionapp publish $(echo func-orders-dev)' 'func azure functionapp publish func-orders-de\v' 'func azure functionapp publish func-orders-*' $'func azure functionapp publish func-orders-dev\nfunc azure functionapp publish func-orders-prod' $'func azure functionapp publish func-orders-dev \\\n--slot x' \
+  'func azure functionapp fetch-app-settings func-orders-dev' 'func azure functionapp logstream func-orders-dev' \
+  'az functionapp deploy -g rg -n func-orders-prod --src-path a.zip' 'az functionapp deploy -g rg-orders-prod -n func-orders-dev --src-path a.zip' 'az functionapp deploy -g rg-orders-test -n func-orders-dev --src-path a.zip' 'az functionapp deploy -g rg -n func-orders-dev --src-url https://x/a.zip' \
+  'az functionapp deploy -g rg -n func-orders-dev -n func-orders --src-path a.zip' 'az functionapp deploy -g rg -n func-orders-dev --src-path a.zip --slot x' 'az functionapp deploy -g rg -n func-orders-dev --src-path a.zip --subscription x' 'az functionapp deploy -g rg -n func-orders-dev --src-path a.zip --ids /x' \
+  'az functionapp deploy -n func-orders-dev --src-path a.zip' 'az functionapp deploy -g rg -n func-orders-dev --src-path a.zip --type startup' 'az functionapp deploy -g rg -n func-orders-dev --src-path' 'az functionapp deploy -g rg --name=func-orders-dev --src-path a.zip' \
+  'az functionapp deployment source config-zip -g rg -n func-orders-dev --src https://x/a.zip' 'az functionapp deployment source config -g rg -n func-orders-dev --src a.zip' 'az functionapp deployment slot swap -g rg -n func-orders-dev --slot x' \
+  'az functionapp config appsettings set -g rg -n func-orders-dev --settings A=b' 'az functionapp stop -g rg -n func-orders-dev' 'az deployment group create -g rg-orders-dev -f infra/main.bicep' 'az deployment group what-if -g rg-orders-dev -f infra/main.bicep' 'azd deploy -e dev' 'azd up -e func-orders-dev'; do dv ask "$c"; done
+dv ask 'azd deploy -e dev' PowerShell
+dv 'exit 2' "git reset --hard && $_dv_pub"
+wait
+# Neither a replaced object nor a text conversion stands in for what was committed.
+_dv_new="$(printf '[deploy]\ndev-apps = func-late-dev\n' | git -C "$_dv" hash-object -w --stdin)"
+git -C "$_dv" replace "$(git -C "$_dv" rev-parse HEAD:tools/check.cfg)" "$_dv_new" >/dev/null 2>&1
+dv ask 'func azure functionapp publish func-late-dev'; dv allow "$_dv_pub"
 wait
 # director/
 mkdir -p "$_ak/director/art" "$_ak/director/ui" "$_ak/src"; : > "$_ak/director/notes.md"
@@ -7962,6 +8024,9 @@ rg_reset
 printf '[project]\nstack = none\n\n[records]\nbugs = cited\n\n[approval]\nwords = ok\n' > "$_ra/tools/check.cfg"
 rg_refused "an [approval] setting added" "^  tools/check\.cfg: \+ words = ok$" "\(a \[approval\] setting\)"
 rg_reset
+printf '[project]\nstack = none\n\n[records]\nbugs = cited\n\n[deploy]\ndev-apps = func-orders-dev\n' > "$_ra/tools/check.cfg"
+rg_refused "a [deploy] setting added" "^  tools/check\.cfg: \+ dev-apps = func-orders-dev$" "\(a \[deploy\] setting\)"
+rg_reset
 # A section header with a comment reads the same to the settings and to the judge.
 printf '[project]\nstack = none\n\n[records] ; the gate\nbugs = cited\n' > "$_ra/tools/check.cfg"; rg_stage; out="$(rg_commit --no-verify -m "a commented header")"
 printf '[project]\nstack = none\n\n[records] ; the gate\nbugs = cited\ntasks = work.md\n' > "$_ra/tools/check.cfg"
@@ -8226,6 +8291,7 @@ rl_back
 cp "$src/project/tools/check.cfg" "$_rl/tools/check.cfg"; out="$(rl)"; expect_status "the seed's tools/check.cfg added later is free" 0 $? "$out"
 rl_cfg '[records]\nbugs = all\n'; out="$(rl)"; expect_status "  one with bugs = all is refused" 1 $? "$out"
 expect_line "  naming the setting" "^  tools/check\.cfg: \+ bugs = all$" "$out"
+rl_cfg '[deploy]\ndev-apps = func-orders-dev\n'; out="$(rl)"; expect_status "  and so is one that lets a deploy go without asking" 1 $? "$out"
 rl_cfg '[records]\nbugs = cited\n'; rl_commit "settings"
 rm "$_rl/tools/check.cfg"; out="$(rl)"; expect_status "removing a tools/check.cfg with settings is refused" 1 $? "$out"
 rl_commit "no settings"

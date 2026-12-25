@@ -13,7 +13,8 @@
 # A push to main, master or the remote's default branch, a tag, a GitHub release, a deploy that plainly says production and
 # a change of git's settings aren't blocked but asked: the hook answers "ask", so the director allows each one, each time. So
 # are the Azure commands and the git commands that lose changes that were a prompt of Claude Code's settings.json: here every
-# assistant whose adapter runs this guard asks before them.
+# assistant whose adapter runs this guard asks before them. One exception is the director's to make: a function app of the dev
+# environment that tools/check.cfg names gets its code without a question (dev_deploy).
 # See "what the director is asked first" below.
 #
 # It also blocks the git flags that write a file, read a file outside the repository or run a
@@ -156,6 +157,7 @@ fi
 re='"command"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)"'
 [[ $input =~ $re ]] || exit 0
 raw="${BASH_REMATCH[1]}"
+raw_all="$raw"   # the whole command as it came: raw becomes each view of it in turn, below
 
 # The tool's name (B28): only PowerShell reads a backtick at a line's end as a continuation, and the readings below
 # depend on it. The name is a JSON string, matched as the command is.
@@ -1972,6 +1974,76 @@ ask_deploy() {
   esac
   return 0
 }
+# dev_deploy: whether the whole command puts code on a function app that [deploy] dev-apps in tools/check.cfg names. The setting is
+# the director's, so it is read from the last commit, never the working copy, and the records gate keeps a change to it
+# (tools/records.sh). Its lines are read as the gate reads them (cfgsec): cut at the first ;, and the same blanks go from the ends.
+# Only two commands are read, each alone in its call or after one "cd <folder> &&", in plain words of the characters below, so no
+# quote, variable, substitution, redirection, wrapper or second command can be in it, and only with options known here:
+#   func azure functionapp publish <app>
+#   az functionapp deployment source config-zip, or az functionapp deploy, with -g, -n and --src or --src-path
+# Anything else asks: a slot, a subscription, an option that sends settings, and every deploy of infrastructure (az deployment, azd),
+# since a template or azd's own files, not the command, say where that goes. A name counts only with dev as a word of its own in it
+# and no other environment's, so the setting can't open test, staging or production. Sets dev_app to the app.
+dev_app=""
+dev_deploy() {
+  local re='^[A-Za-z0-9_./:& -]+$' path_re='^[A-Za-z0-9_./][A-Za-z0-9_./:-]*$' name_re='^[a-z0-9][a-z0-9-]*$'
+  local dev_re='(^|-)dev(elopment)?[0-9]*(-|$)' other_re='(^|-)(prod|production|prd|preprod|nonprod|live|stage|staging|stg|test|tst|uat|qa|acc|acceptance|demo)[0-9]*(-|$)'
+  local i=0 app="" src="" group="" line sec="" k names="" text ws=$' \t\r\f\v'
+  local -a d=()
+  dev_app=""
+  [[ $raw_all =~ $re ]] || return 1   # never raw, which is only the last view here: the script of a bash -c, for one
+  IFS=' ' read -r -a d <<<"$raw_all"
+  if [[ ${d[0]:-} == cd ]]; then
+    [[ ${d[1]:-} =~ $path_re && ${d[2]:-} == '&&' ]] || return 1
+    i=3
+  fi
+  case "${d[i]:-} ${d[i+1]:-} ${d[i+2]:-} ${d[i+3]:-}" in
+    'func azure functionapp publish')
+      app="${d[i+4]:-}"
+      for ((i += 5; i < ${#d[@]}; i++)); do
+        case ${d[i]} in
+          --build) case ${d[i+1]:-} in remote|local) i=$((i + 1)) ;; *) return 1 ;; esac ;;
+          --no-build|--build-native-deps|--nozip|--csharp|--dotnet|--dotnet-isolated|--javascript|--typescript|--python|--powershell) ;;
+          *) return 1 ;;
+        esac
+      done ;;
+    'az functionapp deploy '*|'az functionapp deployment source')
+      if [[ ${d[i+2]} == deploy ]]; then i=$((i + 3)); else [[ ${d[i+4]:-} == config-zip ]] || return 1; i=$((i + 5)); fi
+      for ((; i < ${#d[@]}; i += 2)); do
+        [[ ${d[i+1]:-} =~ $path_re ]] || return 1
+        case ${d[i]} in
+          -g|--resource-group) [[ -z $group ]] || return 1; group="${d[i+1]}" ;;
+          -n|--name) [[ -z $app ]] || return 1; app="${d[i+1]}" ;;
+          --src|--src-path) [[ -z $src && ${d[i+1]} != *//* ]] || return 1; src="${d[i+1]}" ;;
+          --type) [[ ${d[i+1]} == zip ]] || return 1 ;;
+          --build-remote) [[ ${d[i+1]} == true || ${d[i+1]} == false ]] || return 1 ;;
+          --timeout|-o|--output) ;;
+          *) return 1 ;;
+        esac
+      done
+      [[ -n $group && -n $src ]] || return 1
+      lower "$group"; [[ $LC =~ $other_re ]] && return 1 ;;
+    *) return 1 ;;
+  esac
+  lower "$app"; app="$LC"
+  [[ $app =~ $name_re && $app =~ $dev_re ]] || return 1
+  [[ $app =~ $other_re ]] && return 1
+  # cat-file and --no-replace-objects: neither a text conversion nor a replaced object can stand in for what was committed
+  text="$(git --no-replace-objects -C "${CLAUDE_PROJECT_DIR:-.}" cat-file blob HEAD:tools/check.cfg 2>/dev/null)" || return 1
+  while IFS= read -r line; do
+    line="${line%%;*}"
+    line="${line#"${line%%[!$ws]*}"}"; line="${line%"${line##*[!$ws]}"}"
+    case $line in
+      '['*']') sec="${line#[}"; sec="${sec%]}"; continue ;;
+    esac
+    [[ $sec == deploy && $line == *=* ]] || continue
+    k="${line%%=*}"; k="${k%"${k##*[!$ws]}"}"
+    [[ $k == dev-apps ]] && names="${line#*=}"
+  done <<<"$text"
+  lower "$names"; names=" ${LC//[,$ws]/ } "
+  [[ $names == *" $app "* ]] || return 1
+  dev_app="$app"
+}
 # ask_segment: follows a cd, so a relative path in a later segment is read from the folder it runs in, and adds what the
 # segment's command is asked about.
 ask_segment() {
@@ -3524,7 +3596,7 @@ if [[ $hq =~ (^|[^[:alnum:]_.-])(gh|credential)[[:space:]] ]]; then decode_words
 # B32: each substitution's text is read as a command of its own (a view), so git's rules judge the git inside it.
 # SaaSAllTheThings: an az or azd command's substitutions are read the same way, so the Azure rules below judge the az inside one,
 # and a Remove-Az cmdlet's are read too.
-if ((isgit || isaz || isrm)); then
+if ((isgit || isaz || isrm || isdep)); then
   for ((vn = 0; vn < ${#subc[@]}; vn++)); do
     ((${#views[@]} < 64)) || block "$MSG_SUBS"
     c="${subc[vn]}"; c="${c#"${c%%[![:space:]]*}"}"; c="${c%"${c##*[![:space:];]}"}"
@@ -3905,7 +3977,9 @@ done
 for vn in ${subv[@]+"${!subv[@]}"}; do vdir[${subv[vn]}]="${sdir[vn]-$ask_dir}"; visd[${subv[vn]}]=$isdir; done
 done
 
-if [[ -n $asks ]]; then
+if [[ $asks == 'run func azure' || $asks == 'run az functionapp' ]] && dev_deploy; then
+  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"[deploy] dev-apps in tools/check.cfg lets code go to %s without asking."}}\n' "$dev_app"
+elif [[ -n $asks ]]; then
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"SaaSAllTheThings asks before this command, which would: %s."}}\n' "$asks"
 fi
 exit 0

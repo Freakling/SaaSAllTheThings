@@ -1,7 +1,7 @@
 <!-- SaaSAllTheThings · framework-owned: replaced on upgrade. -->
 # Release
 
-Deploy the current main branch to an environment. Every step that touches Azure needs the human's approval, each time. **Production is the human's to deploy**: for prod, prepare everything and hand over the commands. Never run a complete-mode deployment, and never delete resources. A prototype session never runs this, for dev either (`prototype.md`): its work is deployed only after the harvest, built from main.
+Deploy the current main branch to an environment. Every step that touches Azure needs the human's approval, each time, except new code for a dev function app they named in `tools/check.cfg` › `[deploy] dev-apps` (step 3). **Production is the human's to deploy**: for prod, prepare everything and hand over the commands. Never run a complete-mode deployment, and never delete resources. A prototype session never runs this, for dev either (`prototype.md`): its work is deployed only after the harvest, built from main.
 
 The request names the environment: `dev` (the default) or `prod`. The setup is in `.satt/reference/infra.md` › Delivery.
 
@@ -21,6 +21,8 @@ Summarise it: what's created, changed and deleted. Anything deleted, or anything
 
 ## 3. Deploy
 - **dev:** with the human's approval, deploy the infrastructure, then the function apps (by the pipeline if the project has one, or the commands AGENTS.md › Project facts names).
+  - **Without asking:** an app that `tools/check.cfg` › `[deploy] dev-apps` names in the last commit gets its code with no question. The command guard knows it only when the command stands alone, or after one `cd <folder> &&`, without quotes: `func azure functionapp publish <app>`, or `az functionapp deployment source config-zip -g <group> -n <app> --src <zip>`. With a slot, a subscription, settings to send or anything it doesn't know, it asks.
+  - **Always with approval:** the infrastructure and `azd`, since the template or azd's files decide where those go.
 - **prod:** give the human the pipeline run or the exact commands, and the what-if summary. They run it.
 
 ## 4. Smoke test
