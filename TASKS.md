@@ -4,9 +4,25 @@ This is SaaSAllTheThings' own work queue, for developing the framework itself. I
 
 Item format: `framework/.satt/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T68 · B9 · R1
+**Next IDs:** T68 · B11 · R1
 
 ## Queue
+
+### B10 · A long script outlasts the command guard and runs unjudged · done · M · agent · high
+- Touches: framework/.claude/hooks/guard-commands.sh, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: give the command guard a 17 KB `bash <<'E'` body with many `$(...)` that ends in `git push --force` → expected: refused within the hook's 10 seconds / actual: no answer after 18 s, and a hook that times out blocks nothing
+- Found in: Director-Driven-Development B100
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development B100
+
+### B9 · A `<<E` in a commit message hides the commands after it from the command guard · done · S · agent · high
+- Touches: framework/.claude/hooks/guard-commands.sh, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: give the command guard `git commit -m 'see <<E'`, then the line `git push --force`, then the line `E` → expected: refused / actual: it passed as a heredoc's text
+- Found in: Director-Driven-Development B99
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development B99
 
 ### B4 · PowerShell could write an approval after a cd into the approvals' state · done · S · agent · high
 - Touches: framework/.claude/hooks/guard-commands.sh, selftest.sh, CHANGELOG.md, TASKS.md
