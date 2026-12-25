@@ -9,7 +9,7 @@ Two starting points, one destination: a multi-tenant product that business custo
 - **From scratch:** a short product interview, then the platform is built in small, proven steps, starting with tenancy and sign-in rather than bolting them on later.
 - **From a proof of concept or an existing app:** an assessment first (readiness, the user stories the app serves today, roadmap, the workshops to hold), then the app is moved over area by area, behind tests, while it keeps working.
 
-You own the product: what it does, for whom, and in what order. The framework owns the architecture and enforces it: an event-driven Azure Functions backend, separate Windows and mobile clients, OIDC sign-in with federated identity, pooled multi-tenancy that can move a customer to its own deployment later, and enterprise integrations starting with Navision (Dynamics NAV / Business Central). The AI builds within that architecture, tests and keeps the records. Designed to work with any AI coding assistant that reads `AGENTS.md`. Built and tested on Claude Code; other assistants are untested. Everything lives in your app's own git repository.
+You own the product: what it does, for whom, and in what order. The framework owns the architecture and enforces it: an event-driven Azure Functions backend, separate Windows and mobile clients, OIDC sign-in with federated identity, pooled multi-tenancy that can move a customer to its own deployment later, and enterprise integrations starting with Navision (Dynamics NAV / Business Central). The AI builds within that architecture, tests and keeps the records. Designed to work with any AI coding assistant that reads `AGENTS.md`. Built and tested on Claude Code, and on OpenClaw on Windows; other assistants are untested. Everything lives in your app's own git repository, apart from the plugin and settings OpenClaw needs.
 
 In your app it's `.satt/` for short (SaaS All The Things), and the setup command is `/saasallthethings:saas-all-the-things`.
 
@@ -18,7 +18,7 @@ In your app it's `.satt/` for short (SaaS All The Things), and the setup command
 This is one of three frameworks built on [Director-Driven Development](https://saemundsson.se/2026/10/07/director-driven-development/), a way of working with AI coding agents: you direct the design, agents build in small, fresh contexts, and the build verifies every change. The same loop runs all three; only the rules the check enforces change.
 
 - [Godot-Director](https://github.com/Freakling/Godot-Director): games in Godot 4
-- [App-Director](https://github.com/Freakling/App-Director): small web, mobile and desktop apps
+- [App-Director](https://github.com/Freakling/App-Director): web, mobile and desktop apps
 - [SaaSAllTheThings](https://github.com/Freakling/SaaSAllTheThings): B2B SaaS on Azure (this one)
 
 New here? Start with the step-by-step guide: [Build a B2B SaaS on Azure with Director-Driven Development](https://saemundsson.se/2026/10/09/build-a-b2b-saas-on-azure-with-director-driven-development/).
@@ -46,7 +46,7 @@ AI writes backend code fast. Without structure, that speed goes wrong in familia
 
 ### Start here
 
-Before you install, write your product brief in your own words. Copy the [template at this release](https://raw.githubusercontent.com/Freakling/SaaSAllTheThings/v0.18.0/project/product/director-brief.md) to `product/director-brief.md` in your app, and fill in what you know: onboarding reads it after the install and asks only what you left open. It also carries your enterprise architecture, requirements, security requirements and control frameworks, which the assessment and every build read too.
+Before you install, write your product brief in your own words. Copy the [template at this release](https://raw.githubusercontent.com/Freakling/SaaSAllTheThings/v0.19.0/project/product/director-brief.md) to `product/director-brief.md` in your app, and fill in what you know: onboarding reads it after the install and asks only what you left open. It also carries your enterprise architecture, requirements, security requirements and control frameworks, which the assessment and every build read too.
 
 ### Assess first (optional)
 
@@ -84,15 +84,17 @@ npx skills add Freakling/SaaSAllTheThings
 Then ask your assistant to "SaaS all the things" in your app's folder. The skill clones this repository's matching release into a temporary folder outside your app, and follows ONBOARDING.md from there.
 
 Either way, onboarding works out whether this is a new app, an existing app or an upgrade. It then:
-1. installs the files;
+1. finds which AI assistants you have, Claude Code and OpenClaw, asks which of them will work on the app, and installs the files for those;
 2. settles the backend stack with you: for an existing app it asks your preference, keeps your stack if it's compatible, and otherwise lists the compatible ones;
 3. interviews you (new app) or reads the existing app, including its single-tenant habits and secrets, or reads the product brief you wrote yourself in `product/director-brief.md` (an alternative or an addition; it adds the architecture, requirements and control frameworks the customer must meet, and gives everything that follows its context);
 4. writes the first stages of the roadmap to SaaS into `TASKS.md`;
 5. ends with one commit for you to approve.
 
+With OpenClaw it then sets up the project's agents there, shows you which programs they will use, lets you choose the models and tests whether they can follow the procedures. It ends when `node .openclaw/doctor.mjs`, a script that checks the setup, finds nothing to fix.
+
 Afterwards, restart Claude Code so the new commands load. Each new clone of the app later needs one command: `bash tools/setup-clone.sh`.
 
-**With another AI assistant:** tell onboarding, and it installs the tool-neutral core only (`--tools none`). Your assistant reads `AGENTS.md`, which points it to `.satt/rules.md` and the procedures. The core is tool-neutral: rules, procedures, the check and the git pre-commit hook work the same everywhere. Fresh-context builds, the reviewer and researcher, model sizing and the hooks that block risky commands depend on your assistant supporting subagents and hooks.
+**With an assistant other than these two:** tell onboarding, and it installs the tool-neutral core only (`--tools none`). Your assistant reads `AGENTS.md`, which points it to `.satt/rules.md` and the procedures. The core is tool-neutral: rules, procedures, the check and the git pre-commit hook work the same everywhere. Fresh-context builds, the reviewer and researcher, model sizing and the hooks that block risky commands depend on your assistant supporting subagents and hooks.
 
 ### Upgrade
 - **Plugin:** run `/plugin marketplace update saasallthethings` and then `/plugin update saasallthethings@saasallthethings`. Start a new session in the app and run `/saasallthethings:saas-all-the-things` again.
@@ -120,7 +122,7 @@ Only the framework's own files are replaced, and your edits to them are kept. Wh
 | "Onboard tenant {customer}" (`/tenant`) | A readiness check and the human steps for a new customer: consent, plan, connections. |
 | "Prepare an acceptance check", "Process it" (`/acceptance`) | A checklist of what's been built that needs a human eye in a running app; you tick Works or Broken. |
 | "New feedback report", "Process this feedback" (`/feedback`) | Turns a customer or pilot session into bugs, score trends and product proposals. |
-| "Release to dev" (`/release dev`) | Check, what-if, deploy and smoke test, each step with your approval. Production is yours to run. |
+| "Release to dev" (`/release dev`) | Check, what-if, deploy and smoke test, each step with your approval; new code for dev can go without it if you say so (`[deploy] dev-apps` in `tools/check.cfg`). Production is yours to run. |
 | "Run a security assessment" (`/security`) | Validates what is built against the OWASP Top 10 (2025) and API Security Top 10: the installed tools first (dependency audits, the check's secrets, tenant and network rules, Semgrep), then a read-only reviewer goes through the checklist in `.satt/reference/owasp.md` citing file and line. Findings become bug items, high first; what only people can do comes to you as a list; the report goes to `assessment/security/`, and the OWASP rows of `compliance/mapping.md` are updated. A release runs it first when something was built since the last report (or there is none), and an open high OWASP bug blocks the release unless an accepted ADR deviates from that item. `/next-task` proposes it every 10 items (`tools/check.cfg` › `[security] every`); you can decline, and a run of several items carries on and only names it. |
 | "Check the docs are aligned" (`/align`) | A consistency pass. Drift fixes are written once you approve them; gaps and conflicts come to you. |
 | "Reset the design" (`/drift-reset`), only when you start it | For when a principle has been built two ways and `/align` keeps finding it: describes the system as built, maps each interpretation, you rewrite the design where it splits, and the rebuild is planned as items. `/drift-reset postmortem` afterwards turns what drifted into checks. Align often, reset when you have to. |
@@ -189,25 +191,40 @@ your-app/
 ├── .satt/workshops/            the workshop playbook: one file per workshop, agendas and methods
 ├── .satt/tasks.md              the TASKS.md item format
 ├── tools/check.sh, archcheck.awk, cfg.sh, stacks/   the check, and one profile per backend stack
-├── tools/setup-clone.sh        per clone: toolchain, dependencies, the pre-commit and pre-push hooks
+├── tools/records.sh            the records gate: a summary's exact lines, the human's approval of them, and the commit check
+├── tools/setup-clone.sh        per clone: toolchain, dependencies, the pre-commit, pre-push and commit-msg hooks
 ├── tools/stories.sh            whether the user stories are due for validation
 ├── tools/prototype.sh          a prototype's git steps: its worktree, branch and notes; list, harvest, remove
 ├── tools/ui_capture.sh, tools/ui/  screen capture, element map, layout lint, drawing reader, compare and verify (Node and Playwright)
-├── .githooks/pre-commit        scans for secrets on every commit (a scan that can't run blocks it), and runs the check before commits that touch what it counts: the fast tier, or the full tier when it's due (not in a prototype)
+├── .githooks/pre-commit        runs the records gate (not in a prototype) and scans for secrets on every commit (a scan that can't run blocks it), and runs the check before commits that touch what it counts: the fast tier, or the full tier when it's due (not in a prototype)
 ├── .githooks/pre-push          runs the check's full tier before a push, unless it changes only documentation, and refuses a push of commits from a prototype's checkout, and a prototype's proto/ branch or its commits under another name
+├── .githooks/commit-msg        asks a commit that carries approved record lines to name the approval (Approved: ...)
 ├── validation/README.md        how acceptance checks and feedback reports work
 │
 │  the framework's, Claude Code adapter: updated on upgrade
 ├── .claude/skills/             /next-task and the rest: each points to its procedure
 ├── .claude/agents/             builder (builds each item in a fresh context) · reviewer and researcher (read-only)
 ├── .claude/hooks/              runs the check's fast tier before a turn ends, for a session that changed code; blocks risky
-│                               git and Azure commands; asks you before framework files change or an ADR is
-│                               accepted; keeps out of director/; says at session start when the project
+│                               git and Azure commands; asks you before a push to main, a tag, a release, a change of git's
+│                               settings or an Azure command, and before framework files change or an ADR is accepted; records your approval of a summary and stops record writes no approval
+│                               covers; keeps out of director/ and .git; says at session start when the project
 │                               is behind the latest release and which processes outlived the shell that
 │                               started them
-└── .claude/settings.json       permissions, hooks, timeouts
+├── .claude/settings.json       permissions, hooks, timeouts
+│
+│  the framework's, OpenClaw adapter: updated on upgrade
+├── .openclaw/setup.mjs         sets up the project's agents in OpenClaw: yours, the builder, the reviewer, the researcher
+├── .openclaw/programs.mjs      finds the programs the workflow and your app's stack need, such as Git, Node and the .NET SDK
+├── .openclaw/doctor.mjs        checks the setup, and tests whether a model can follow the procedures
+├── .openclaw/plugin/           gives sessions in the project the rules, runs the same guards and records your typed
+│                               approval of a summary; setup.mjs installs it into OpenClaw
+└── .agents/skills/             the same skills, copied from the Claude Code adapter by the installer
 ```
-Machine-local and gitignored: `.satt/state/` (check logs and caches), `.claude/settings.local.json`, `product/ui/captures/`, `tools/ui/node_modules/` and `tools/ui/.auth/` (test users' saved sign-ins).
+An app gets the adapters you choose: `install.sh --tools claude` (the default), `openclaw`, `claude,openclaw`, or `none` for the core only. OpenClaw is an AI assistant that runs on a machine and that you chat with; [ONBOARDING.md](ONBOARDING.md) › OpenClaw sets it up.
+
+**Where files go in OpenClaw.** OpenClaw gives each of its agents (an assistant with a name of its own) a folder of its own, called its workspace. SaaSAllTheThings' agents work as they do in Claude Code: your git repository holds the app and all its records, and the workspace, outside the repository, holds only temporary files, such as a script the agent tries something with. Setup turns off OpenClaw's own instruction files and memory search (its way of keeping notes from earlier sessions) for these agents, so what is decided is written in your project and not remembered somewhere else. It also shows you which programs the agents will use. Your other OpenClaw agents stay as they are.
+
+Machine-local and gitignored: `.satt/state/` (check logs, caches and the approvals of record summaries), `.claude/settings.local.json`, `product/ui/captures/`, `tools/ui/node_modules/` and `tools/ui/.auth/` (test users' saved sign-ins).
 
 ### The architecture, briefly
 The full reference is in `.satt/reference/`, one topic per file; the assistant reads the topics an item touches.
@@ -222,11 +239,13 @@ The full reference is in `.satt/reference/`, one topic per file; the assistant r
 ### The rules, briefly
 The full rules are in `.satt/rules.md`, and the assistant reads them every session.
 - **You decide the product.** The assistant offers options and a recommendation, never answers an open question itself, and marks undecided values `PLACEHOLDER`.
-- **Nothing is written until you approve a summary of it.** A session holds your answers in the conversation, then shows every file, line, item, story and ADR status it will write; a message that changes the scope re-opens the options. An ADR is accepted by your approval of the summary that lists it.
+- **Nothing is written until you approve a summary of it.** A session holds your answers in the conversation, then shows every file, line, item, story and ADR status it will write; a message that changes the scope re-opens the options. An ADR is accepted by your approval of the summary that lists it. The approval is tied to the lines shown, and the commit refuses record lines no approval covers.
+- **What the assistant files by itself is `proposed`,** and nothing builds it until you approve it. The one exception is a bug that restores what the PRD or a confirmed story already states (`[records] bugs` in `tools/check.cfg`).
 - **The framework decides the architecture.** A build that can't comply stops and asks; deviations are ADRs you accept.
 - **Each fact lives in one place,** and is updated in the same change that makes it untrue.
 - **Done means the check passes,** and the work is committed only with your approval.
-- **Guarded commands:** in Claude Code, force-push, `reset --hard`, `--no-verify`, deleting Azure resources, reading Key Vault secrets and creating client secrets are blocked by a hook. Deploys and cloud changes ask you first.
+- **Guarded commands:** in Claude Code, force-push, `reset --hard`, `--no-verify`, deleting Azure resources, reading Key Vault secrets and creating client secrets are blocked by a hook. So are `git cherry-pick`, `revert`, `rebase` and `am`, which commit past the records gate, writes into `.git`, and approving a record summary from the assistant's shell. Deploys and cloud changes ask you first (except new code for the function apps of your dev environment that you name in `tools/check.cfg` › `[deploy] dev-apps`, which is empty until you fill it in), and so do a push to main, master or the remote's default branch, a tag, a GitHub release and a change of git's settings, each time. Shell commands that write, move or delete in `director/` are blocked, as edits there are.
+- **Guarded records:** a commit that changes the PRD, the decisions, an ADR that isn't just proposed, a confirmed user story, or the items (one added, moved on from `proposed` or removed before it's done, or with changed outcomes) is refused unless you approved a summary with exactly those lines. In Claude Code you approve with a message that is only an approval word (`ok`, `approve`, `yes` or your own `[approval] words`) or the Approve option of a question; with another assistant, and for an edit of your own, with `bash tools/records.sh approve` in your own terminal.
 
 ### Context and token use
 
@@ -307,8 +326,8 @@ That is the full tier. `bash tools/check.sh --fast` runs step 1 over the whole p
 | Path | |
 |---|---|
 | `ONBOARDING.md` | what the assistant follows to install or upgrade |
-| `install.sh` | copies the files deterministically, keeps your edits, writes a manifest (`--tools claude\|none`) |
-| `framework/` | installed into each app: the tool-neutral core, plus `.claude/` for Claude Code |
+| `install.sh` | copies the files deterministically, keeps your edits, writes a manifest (`--tools claude,openclaw\|none`) |
+| `framework/` | installed into each app: the tool-neutral core, plus `.claude/` for Claude Code and `.openclaw/` for OpenClaw |
 | `project/` | seeds for the app's own files, copied only when missing |
 | `.claude-plugin/`, `skills/` | the Claude Code plugin, and the same skills for the skills CLI (`npx skills add`): `saas-all-the-things` installs, `saas-assessment` assesses an app before installing, `saas-design-session` runs design sessions and workshops anywhere |
 | `examples/order-desk/` | a small app that uses the workflow: a worked example, and the self-test's fixture |

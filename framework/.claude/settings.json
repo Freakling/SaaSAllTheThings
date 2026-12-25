@@ -9,6 +9,11 @@
       "Bash(bash tools/check.sh *)",
       "Bash(bash tools/stories.sh --due)",
       "Bash(bash tools/prototype.sh *)",
+      "Bash(bash tools/records.sh summary *)",
+      "Bash(bash tools/records.sh check*)",
+      "Bash(bash tools/records.sh trailer)",
+      "Bash(bash tools/records.sh status)",
+      "Bash(bash tools/records.sh report*)",
       "Bash(bash tools/ui_capture.sh)",
       "Bash(bash tools/ui_capture.sh *)",
       "Bash(node tools/ui/drawing.mjs *)",
@@ -31,38 +36,8 @@
       "WebFetch"
     ],
     "ask": [
-      "Bash(git push *)",
-      "PowerShell(git push *)",
       "Bash(git rebase *)",
-      "PowerShell(git rebase *)",
-      "Bash(git restore *)",
-      "PowerShell(git restore *)",
-      "Bash(git checkout -- *)",
-      "PowerShell(git checkout -- *)",
-      "Bash(git -c *)",
-      "PowerShell(git -c *)",
-      "Bash(git config *)",
-      "PowerShell(git config *)",
-      "Bash(az deployment *)",
-      "PowerShell(az deployment *)",
-      "Bash(az functionapp *)",
-      "PowerShell(az functionapp *)",
-      "Bash(az ad *)",
-      "PowerShell(az ad *)",
-      "Bash(az role *)",
-      "PowerShell(az role *)",
-      "Bash(az keyvault *)",
-      "PowerShell(az keyvault *)",
-      "Bash(az cosmosdb *)",
-      "PowerShell(az cosmosdb *)",
-      "Bash(az servicebus *)",
-      "PowerShell(az servicebus *)",
-      "Bash(az storage *)",
-      "PowerShell(az storage *)",
-      "Bash(azd *)",
-      "PowerShell(azd *)",
-      "Bash(func azure *)",
-      "PowerShell(func azure *)"
+      "PowerShell(git rebase *)"
     ],
     "deny": [
       "Bash(git push --force *)",
@@ -92,6 +67,8 @@
       "PowerShell(git grep *--open*)",
       "Bash(git grep *-O*)",
       "PowerShell(git grep *-O*)",
+      "Bash(bash tools/records.sh approve*)",
+      "PowerShell(bash tools/records.sh approve*)",
       "Read(.env)",
       "Read(**/.env)",
       "Read(.env.local)",
@@ -118,6 +95,18 @@
     ]
   },
   "hooks": {
+    "UserPromptSubmit": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/record-approval.sh\" prompt",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
     "SessionStart": [
       {
         "matcher": "startup|resume",
@@ -152,7 +141,17 @@
           {
             "type": "command",
             "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard-authority.sh\"",
-            "timeout": 10
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "ScheduleWakeup|CronCreate|CronUpdate|SendMessage|RemoteTrigger|mcp__.*(send_message|scheduled_task).*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/record-approval.sh\" outgoing",
+            "timeout": 15
           }
         ]
       },
@@ -175,6 +174,11 @@
             "type": "command",
             "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/session-touched.sh\" after",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/record-watch.sh\"",
+            "timeout": 30
           }
         ]
       },
@@ -184,6 +188,21 @@
           {
             "type": "command",
             "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/session-touched.sh\" after",
+            "timeout": 20
+          },
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/record-watch.sh\"",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/record-approval.sh\" dialog",
             "timeout": 20
           }
         ]
@@ -197,6 +216,11 @@
             "type": "command",
             "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/session-touched.sh\" after",
             "timeout": 20
+          },
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/record-watch.sh\"",
+            "timeout": 30
           }
         ]
       }
@@ -208,6 +232,11 @@
             "type": "command",
             "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/stop-check.sh\"",
             "timeout": 3600
+          },
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/record-approval.sh\" stop",
+            "timeout": 15
           }
         ]
       }

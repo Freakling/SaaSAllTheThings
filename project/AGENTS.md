@@ -39,8 +39,8 @@ One row per system: a project, a function app or an area within one. Clients dep
 <!-- Only where this project's workflow differs from the SaaSAllTheThings defaults, as agreed with the human.
 Architecture never goes here: it changes through an ADR in adr/.
 Examples:
-- The agent may deploy to dev without asking each time; production stays with the human.
 - No git remote: never push.
 - UI / screen layout: director designs (director/ui/), agent builds
 - Model sizing: on
+- Model sizing for OpenClaw: on, with the same five entries as `provider/model`, such as openai/gpt-5.4
 -->

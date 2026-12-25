@@ -91,7 +91,7 @@ need_gates() { # a prototype's only gates are the hooks and the secrets scan, so
 # The gate files: the hooks and the guard, the scan and its files, and the files that excuse a finding. A prototype's
 # guard refuses edits to them, so list and harvest name any that differ from main's, committed or not. Pathspecs
 # are quoted and carry no colon, so Git Bash doesn't rewrite them.
-gate_paths=(.githooks .claude tools/prototype.sh tools/setup-clone.sh tools/check.sh tools/archcheck.awk tools/check.cfg adr .gitattributes '*/.gitattributes')
+gate_paths=(.githooks .claude .openclaw tools/prototype.sh tools/setup-clone.sh tools/check.sh tools/archcheck.awk tools/check.cfg adr .gitattributes '*/.gitattributes')
 gate_diff() { # gate_diff <branch> [worktree]: the gate files that differ from main's, on the branch and in its worktree
   {
     git diff --name-only refs/heads/main "refs/heads/$1" -- "${gate_paths[@]}" 2>/dev/null

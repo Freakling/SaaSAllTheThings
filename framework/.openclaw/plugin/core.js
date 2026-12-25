@@ -1,0 +1,588 @@
+// SaaSAllTheThings for OpenClaw: the plugin's logic, without OpenClaw itself, so the framework's selftest can run it with
+// Node alone. index.js connects it to OpenClaw's hooks. framework-owned: replaced on upgrade.
+//
+// The rules live in guards/, copies of the Claude Code hooks the installer makes. Nothing here decides what a command
+// may do; it finds the project, hands each tool call to the guard script that judges it, and passes the answer on.
+import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const WINDOWS = process.platform === "win32";
+const GUARD_MS = 12000; // below OpenClaw's own 15 s for before_tool_call, which blocks the call when it runs out
+
+export const expandHome = (p) => (p === "~" || /^~[/\\]/.test(p) ? path.join(os.homedir(), p.slice(1)) : p);
+
+// OpenClaw's own form of an agent's id: lower case, with - for what an id can't hold. Its settings may spell it otherwise.
+export const agentId = (id) => {
+  const s = String(id ?? "").trim().toLowerCase();
+  return /^[a-z0-9][a-z0-9_-]{0,63}$/.test(s) ? s : s.replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64);
+};
+// The agents in OpenClaw's settings: agents.entries by id, or the list agents.list.
+export function agentsOf(config) {
+  const { entries, list } = config?.agents ?? {};
+  const all = entries ? Object.entries(entries).map(([id, e]) => ({ ...e, id })) : Array.isArray(list) ? list.filter((e) => e && typeof e === "object") : [];
+  return all.map((e) => ({ ...e, id: agentId(e.id) }));
+}
+
+const known = new Set(); // projects seen by this process: one that loses its rules file stays guarded
+
+// The SaaSAllTheThings project an agent works in: its cwd, or its workspace when it has no cwd (workspaceOf is OpenClaw's own
+// resolver). Null when that folder isn't one, so other agents on the same Gateway are left alone.
+export function projectOf(config, id, workspaceOf) {
+  const folder = agentsOf(config).find((e) => e.id === agentId(id))?.cwd ?? config?.agents?.defaults?.cwd ?? workspaceOf?.(config, id);
+  if (typeof folder !== "string" || !folder) return null;
+  const root = path.resolve(expandHome(folder));
+  if (fs.existsSync(path.join(root, ".satt", "rules.md"))) known.add(root);
+  return known.has(root) ? root : null;
+}
+
+// The agent a hook's context belongs to: its id, or the one its session key names (agent:<id>:...).
+export const agentOf = (ctx) => ctx?.agentId ?? /^agent:([^:]+):/.exec(ctx?.sessionKey ?? "")?.[1];
+
+// --- the builder, the reviewer and the researcher ---------------------------------------------------
+// Each is an OpenClaw agent of its own, named <the project's agent>-<role> (.openclaw/setup.mjs sets them up). Their
+// instructions are in roles/, copies of Claude Code's agents the installer makes.
+const ROLES = ["builder", "reviewer", "researcher"];
+export const roleOf = (id) => ROLES.find((r) => agentId(id).endsWith(`-${r}`));
+const READER_TOOLS = ["read", "ls", "exec", "bash", "process", "view_image", "pdf", "dispatch_action", "tool_search", "tool_describe", "progress_card", "session_status"];
+const WEB_TOOLS = ["web_search", "web_fetch"];
+
+// Whether a command only reads: one program from a short list, with nothing that could start or write anything else.
+// It refuses more than it must (a | in a search text, too); a reader can search in another way.
+export function readsOnly(command) {
+  const c = String(command).trim();
+  if (!c || /[;&|<>$`(){}\r\n]/.test(c)) return false;
+  const plain = c.replace(/["'\\]/g, "");
+  if (/\s--(ou|ext|textc|op|pre(=|\s|$)|hostname)/i.test(plain)) return false; // git's and rg's options that write a file or run a program
+  if (/^git\s/.test(plain)) return /^git\s+(--no-pager\s+)?(grep|diff|log|show|status|blame|ls-files|rev-parse)(\s|$)/.test(plain) && !/\s-[a-zA-Z]*O/.test(plain);
+  return /^(grep|rg|ls|dir|cat|type|head|tail|wc|get-content|gc|get-childitem|gci|select-string|sls)(\s|$)/i.test(plain);
+}
+
+// Why a call isn't for someone who may only read, or "".
+function writes(tool, p, tools) {
+  if (!tools.includes(tool)) return `the tool ${tool} isn't one for reading`;
+  if (tool === "exec" || tool === "bash") {
+    if (Object.keys(p.env ?? {}).length) return "a command with env can do more than read";
+    if (!readsOnly(p.command)) return "a command may only read: one git grep, diff, log, show, status, blame or ls-files, or grep, rg, ls, cat, head, tail, wc, Get-Content, Get-ChildItem or Select-String, without | ; & < > $ ( ) { } or a backtick";
+  }
+  return "";
+}
+
+// --- which models may build ---------------------------------------------------------------------------
+// doctor.mjs tests a model and keeps the result in <OpenClaw's state folder>/saas-all-the-things/models.json, out of the agents'
+// reach. A model without a pass can read and answer, and changes nothing, unless the human lists it in the plugin's
+// setting buildAnyway. Returns why it can't build, "" when it can, and a warning when it only may.
+export const stateDir = () => path.resolve(process.env.OPENCLAW_STATE_DIR || path.join(process.env.OPENCLAW_HOME || os.homedir(), ".openclaw"));
+const kept = (name) => { try { return JSON.parse(fs.readFileSync(path.join(stateDir(), "saas-all-the-things", name), "utf8")); } catch { return {}; } };
+export function mayBuild(model, buildAnyway = []) {
+  if (!model) return { no: "OpenClaw didn't say which model this is" };
+  const result = kept("models.json")[model];
+  if (result?.pass) return {};
+  const why = result ? `${model} failed the test of following this project's procedures ("${result.failed}")` : `${model} hasn't been tested on following this project's procedures`;
+  return buildAnyway.includes(model) ? { warning: `${why}, and the human lets it build anyway. Say so in your first answer.` } : { no: why };
+}
+
+// Notes that a session in the project runs with this plugin, for the doctor.
+const noted = new Set();
+export function noteSession(root, ctx) {
+  const key = String(ctx.sessionKey ?? "");
+  if (noted.has(key)) return;
+  noted.add(key);
+  try {
+    const dir = path.join(stateDir(), "saas-all-the-things");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "sessions.json"), JSON.stringify({ ...kept("sessions.json"), [root.replace(/\\/g, "/")]: { at: new Date().toISOString(), agent: agentOf(ctx) } }, null, 2));
+  } catch { /* the doctor then says that it saw no session */ }
+}
+
+// qualify.mjs runs a model in a small app of its own and names it in the environment, which no agent can set for a running
+// OpenClaw. There the calls are logged beside the app, and only reading, that app's check and changes inside it pass.
+export const inTest = (root) => Boolean(process.env.SATT_QUALIFY) && path.resolve(process.env.SATT_QUALIFY) === root;
+export const logTest = (root, line) => fs.appendFileSync(`${root}.log`, `${line.replace(/\s+/g, " ")}\n`);
+function testRefuses(root, tool, p) {
+  logTest(root, `${tool} ${p.command ?? named(p)[0] ?? p.id ?? ""}`);
+  if (["write", "edit", "apply_patch"].includes(tool)) {
+    const files = tool === "apply_patch" ? patchPaths(p.input ?? p.patch ?? "") : named(p);
+    if (!files.every((f) => readings(root, f).every((full) => inside(root, full)))) return "this file is outside the project";
+    // The stand-in check is the one program that runs here, so the model being tested doesn't get to write it.
+    const tools = path.join(root, "tools").toLowerCase();
+    return files.some((f) => readings(root, f).some((full) => inside(tools, full.toLowerCase()))) ? "the files in tools/ stay as they are here" : "";
+  }
+  if (tool === "exec" || tool === "bash") {
+    const c = String(p.command).trim().replace(/\s*2>&1$/, "");
+    if (/^(bash|sh)\s+(\.\/)?tools\/check\.sh(\s+--[a-z-]+)*$/.test(c)) return "";
+    return p.workdir && !inside(root, path.resolve(root, String(p.workdir))) ? "this folder is outside the project" : writes(tool, p, READER_TOOLS) && "only single commands that read, and bash tools/check.sh, run here";
+  }
+  return [...READER_TOOLS, "ask_user", "skills_read", "skills_search"].includes(tool) ? "" : `the tool ${tool} isn't available here`;
+}
+
+// Git's bash. On Windows a plain `bash` can be WSL's, which sees other paths, so Git's own is looked up.
+let foundBash;
+export function findBash() {
+  if (foundBash) return foundBash;
+  if (!WINDOWS) return (foundBash = "bash");
+  const tries = [];
+  const git = spawnSync("git", ["--exec-path"], { encoding: "utf8", timeout: 5000, windowsHide: true });
+  if (git.status === 0) tries.push(path.resolve(git.stdout.trim(), "..", "..", "..", "bin", "bash.exe"));
+  for (const base of [process.env.ProgramFiles, process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "Programs")]) {
+    if (base) tries.push(path.join(base, "Git", "bin", "bash.exe"));
+  }
+  foundBash = tries.find((p) => fs.existsSync(p));
+  if (!foundBash) throw new Error("Git's bash.exe wasn't found, so the guards can't run");
+  return foundBash;
+}
+
+const GUARDS = ["guard-commands.sh", "guard-authority.sh", "record-approval.sh", "record-paths.sh", "record-watch.sh"];
+const refuse = (reason) => ({ block: true, blockReason: reason });
+
+// The guard's "ask" as an OpenClaw approval request, about a command or the files a call changes. OpenClaw blocks the call on
+// a no, on no answer in time, and when no approval surface is connected.
+function approval(root, out, call) {
+  if (!out.includes('"permissionDecision":"ask"')) return undefined;
+  const { command, file_path: file } = call.tool_input ?? {};
+  const why = /"permissionDecisionReason":"([^"]*)"/.exec(out)?.[1] ?? "SaaSAllTheThings asks before this.";
+  if (file) return request([why], `File: ${shown(root, file)}`);
+  if (why.length > 380) return refuse("SaaSAllTheThings: blocked: this command does more that the human is asked about than one question can show. Run its parts one at a time.");
+  const line = String(command ?? "").replace(/\s+/g, " "), whole = `${why} Command: ${line}`;
+  return question("command", whole.length <= ROOM ? whole : `${why} Command, cut (${command.length} characters in all): ${line}`.slice(0, ROOM));
+}
+const shown = (root, file) => (inside(root, file) ? path.relative(root, file) : file).replace(/\\/g, "/");
+// OpenClaw shows a little over this many characters of a question. The human allows only what they can read, so a command that is cut
+// says so, after the guard's words for what it does, and a change whose files don't all fit is refused.
+const ROOM = 500;
+const question = (kind, description) => ({ requireApproval: {
+  title: `SaaSAllTheThings: allow this ${kind}?`, description, severity: "critical", allowedDecisions: ["allow-once", "deny"], timeoutMs: 600000,
+} });
+function request(whys, files) {
+  const description = `${whys.join(" ")} ${files}`;
+  return description.length <= ROOM ? question("change", description)
+    : refuse("SaaSAllTheThings: blocked: the question to the human has no room for the path of every file this changes. When it changes several files, split it, so the human sees every file.");
+}
+
+// Ends a process and all it started. bash's own children would go on after bash alone is killed.
+function endTree(child) {
+  if (!child.pid) return;
+  if (WINDOWS) spawnSync(path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"), ["/T", "/F", "/PID", String(child.pid)], { stdio: "ignore", windowsHide: true, timeout: 5000 });
+  else try { process.kill(-child.pid, "SIGKILL"); } catch { /* it has ended */ }
+  child.kill("SIGKILL");
+}
+
+// Starts bash in the project with these arguments, and resolves to its exit code and output, or to why there is none. One
+// that takes longer than ms is ended with all it started, and isn't waited for. programs.mjs asks for the toolchain with it.
+export function runBash(root, args, input = "", ms = GUARD_MS, env = process.env) {
+  return new Promise((resolve) => {
+    let out = "", child, timer;
+    const end = (result) => { clearTimeout(timer); resolve(result); };
+    try {
+      // detached: a process group of its own outside Windows, so endTree reaches what it started.
+      child = spawn(findBash(), args, { cwd: root, windowsHide: true, detached: !WINDOWS, env: { ...env, CLAUDE_PROJECT_DIR: root } });
+    } catch (e) {
+      return end({ why: e.message });
+    }
+    timer = setTimeout(() => { endTree(child); child.stdout.destroy(); child.stderr.destroy(); end({ why: "it took too long" }); }, ms);
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (out += d));
+    child.on("error", (e) => end({ why: e.message }));
+    child.on("close", (code, signal) => end(signal ? { why: `it was ended by ${signal}` } : { code, out }));
+    child.stdin.on("error", () => {});
+    child.stdin.end(input);
+  });
+}
+
+// Runs one of the scripts in guards/ as Claude Code runs its hooks: the call as JSON on stdin. Resolves to its exit code
+// and output, or to why it couldn't run.
+export async function runScript(root, script, call, args = []) {
+  const gone = [script, ...GUARDS].find((f) => !fs.existsSync(path.join(HERE, "guards", f)));
+  if (gone) return { why: `${gone} is missing` };
+  return runBash(root, [path.join(HERE, "guards", script).replace(/\\/g, "/"), ...args], JSON.stringify(call));
+}
+
+// Runs a guard: exit 0 lets the call pass, or asks the human first when the guard prints that decision. Anything else
+// blocks, a guard that can't run or takes too long included.
+export async function runGuard(root, script, call) {
+  const { code, out, why } = await runScript(root, script, call);
+  if (code === 0) return approval(root, out, call);
+  if (code === 2) return refuse(out.trim() || `SaaSAllTheThings: blocked by ${script}.`);
+  return refuse(`SaaSAllTheThings: blocked: the guard ${script} couldn't run (${why ?? `exit ${code}: ${out.trim().slice(0, 300)}`}), so nothing passes. Tell the human.`);
+}
+
+// The files a patch names: *** Add File, Update File, Delete File and Move to.
+export function patchPaths(text) {
+  return [...String(text).matchAll(/^\s*\*\*\* (?:(?:Add|Update|Delete) File|Move to):\s*(.+?)\s*$/gm)].map((m) => m[1]);
+}
+
+// The path a call names. A tool reads one of these keys, and another tool another, so each one given is judged.
+const named = (p) => ["path", "file_path", "filePath", "notebook_path"].map((k) => p[k]).filter((v) => v !== undefined && v !== null);
+
+// OpenClaw drops a stray </arg_value>>, which some models leave behind, at the end of a path, a command and a workdir. It does so
+// after this plugin has judged the call.
+const tidy = (text) => (typeof text === "string" ? text.replace(/<\/arg_value>>+$/, "") : text);
+
+// The absolute paths a file tool may mean by this one. OpenClaw drops the stray text above, writes .docodex and its like as .docx,
+// drops an @ in front unless a file has that name, reads a file:// address, odd spaces as spaces, and on Windows /c/x, /mnt/c/x
+// and /cygdrive/c/x as C:\\x.
+export function readings(root, file) {
+  const meant = tidy(String(file)).replace(/\.(doc|ppt|xls)(odex|codex|xodex|xcodex)$/i, (_, type) => `.${type}x`.toLowerCase());
+  const forms = [String(file), meant].flatMap((f) => [f, f.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, " ")]);
+  return [...new Set([...forms, ...forms.map((f) => f.replace(/^@/, ""))].map((f) => {
+    let p = WINDOWS ? f.replace(/^\/(?:(?:cygdrive|mnt)\/)?([a-z])(?=\/|$)/i, "$1:").replace(/^([a-z]:)$/i, "$1/") : f;
+    if (/^file:\/\//i.test(p)) try { p = fileURLToPath(p); } catch { /* judged as it is written */ }
+    return path.resolve(root, expandHome(p));
+  }))];
+}
+
+// Files that hold credentials: all that .claude/settings.json denies to Claude Code's Read (.env, which azd also writes in
+// .azure/<environment>/, key files and the credential stores), and those of an Azure app: local.settings.json, certificates
+// with their private key, .NET's user secrets, and the sign-ins the Azure CLI and azd keep.
+export function isSecretFile(file) {
+  const p = path.resolve(expandHome(String(file))).replace(/\\/g, "/").toLowerCase();
+  const home = os.homedir().replace(/\\/g, "/").toLowerCase();
+  const name = p.slice(p.lastIndexOf("/") + 1).replace(/[. ]+$/, "").replace(/:.*$/, "");
+  return /^\.env(\.(local|.+\.local|development|production|staging|test))?$/.test(name) || name === "local.settings.json" || /\.(pem|key|pfx|p12)$/.test(name)
+    || p.startsWith(home + "/.ssh/") || p === home + "/.git-credentials" || p === home + "/.config/git/credentials"
+    || p.startsWith(home + "/.config/gh/") || p.startsWith(home + "/appdata/roaming/github cli/")
+    || p.startsWith(home + "/.microsoft/usersecrets/") || p.startsWith(home + "/appdata/roaming/microsoft/usersecrets/")
+    || p.startsWith(home + "/.azd/auth/") || (p.startsWith(home + "/.azure/") && /^(msal_token_cache|service_principal_entries|accesstokens)\./.test(name));
+}
+
+const inside = (folder, file) => {
+  const rel = path.relative(folder, file);
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+};
+
+const OWN_SETUP = "SaaSAllTheThings: blocked: this changes OpenClaw's own setup, which holds the guards and what they go by, or speaks for the human through it. Ask the human to do it.";
+
+// The folders in OpenClaw's state folder that hold plugins and what they go by: this framework's and the other two's.
+const KEPT = ["extensions", "saas-all-the-things", "godot-director", "app-director"];
+const KEPT_FILES = new RegExp(`\\.openclaw[/\\\\]+(${KEPT.join("|")})\\b|(extensions[/\\\\]+)(${KEPT.slice(1).join("|")})\\b|\\b(${KEPT.slice(1).join("|")})[/\\\\]+(models|identity|sessions)\\.json`, "i");
+
+// Whether a command names OpenClaw's settings file, an installed plugin or a framework's folder beside it, or runs the openclaw
+// program to change its setup or to send a message as the human (openclaw agent, gateway call chat.send). It reads the text
+// only: a command that hides the name gets past it, and OpenClaw's own approvals are the second line.
+export const changesOpenClaw = (command) => KEPT_FILES.test(command) || /openclaw\.json|setup\.mjs\b.*--apply|doctor\.mjs\b.*--(build-anyway|accept-identity)|(\w+_DIRECTOR|SATT)_QUALIFY/i.test(command)
+  || /\bopenclaw(\.\w+)?["']?\s+(-\S+\s+)*["']?(agent|automations|chat|config|configure|cron|message|sessions|tui|plugins?|hooks|onboard|setup|reset|uninstall|update|doctor|agents|approvals|exec-policy|gateway)\b/i.test(command);
+
+// The session and, in a subagent, the agent, as the scripts read them from Claude Code's hooks.
+function whoOf(ctx) {
+  const key = String(ctx.sessionKey ?? "");
+  const id = (v) => String(v).replace(/[^A-Za-z0-9_-]/g, "-").slice(-100);
+  return { session_id: id(ctx.sessionId ?? key), ...(/:subagent:/.test(key) ? { agent_id: id(key) } : {}) };
+}
+
+// --- the human's approval of a record summary --------------------------------------------------------
+// record-approval.sh judges the human's message and records it, as in Claude Code, and record-watch.sh ties a summary to
+// the session that registered it. What this file adds is who wrote the message, from OpenClaw's own labels: a person's
+// message has the trigger "user", a sender, and no origin but external_user. One from another session, a subagent or a
+// schedule has another origin or no sender, and never counts. A message OpenClaw doesn't label counts as no approval.
+export function fromPerson(ctx) {
+  const kind = ctx.inputProvenance?.kind;
+  return ctx.trigger === "user" && !ctx.jobId && Boolean(ctx.senderId) && (kind === undefined || kind === "external_user") && !whoOf(ctx).agent_id;
+}
+
+// session → the summary approved this turn, until OpenClaw says the sender is the owner; or HOOK_FAILED while the approval hook
+// runs and after it failed, since what it recorded or left standing then isn't known.
+const unconfirmed = new Map();
+const HOOK_FAILED = "";
+
+// Withdraws the summary the session waits with, or every approval no commit has used when the hook failed. When even that
+// fails, the session stays unconfirmed, so no tool runs in it.
+async function withdraw(root, session) {
+  const id = unconfirmed.get(session);
+  const { code } = await runBash(root, ["tools/records.sh", "withdraw", ...(id ? [id] : [])]);
+  if (code === 0) unconfirmed.delete(session);
+  return id;
+}
+
+// before_prompt_build: records an approval, or withdraws an unused one, and returns what the assistant is told about it.
+export async function recordMessage(root, event, ctx) {
+  if (!fromPerson(ctx)) return "";
+  const who = whoOf(ctx);
+  unconfirmed.set(who.session_id, HOOK_FAILED);
+  const { code, out } = await runScript(root, "record-approval.sh", { ...who, prompt: String(event.currentUserMessage ?? event.prompt ?? "") }, ["prompt"]);
+  if (code !== 0) {
+    await withdraw(root, who.session_id);
+    unconfirmed.set(who.session_id, HOOK_FAILED); // confirmOwner stops the run, or the first tool call is refused
+    return "";
+  }
+  const id = /the human approved summary (S\d+)/.exec(out)?.[1];
+  if (id) unconfirmed.set(who.session_id, id); else unconfirmed.delete(who.session_id);
+  return out.trim();
+}
+
+// before_agent_run, before the model reads the message: an approval stands only when the sender is OpenClaw's owner.
+export async function confirmOwner(root, event, ctx) {
+  const session = whoOf(ctx).session_id;
+  if (!unconfirmed.has(session)) return undefined;
+  if (event.senderIsOwner === true && unconfirmed.get(session) !== HOOK_FAILED) { unconfirmed.delete(session); return undefined; }
+  const id = await withdraw(root, session);
+  if (id === HOOK_FAILED) return { outcome: "block", reason: "the approval hook failed", message: "SaaSAllTheThings: the hook that reads your message for an approval couldn't run, so every approval no commit has used is withdrawn and this message isn't answered. Send it again; if it fails again, run bash tools/records.sh status in a terminal in the project to see why." };
+  return { outcome: "block", reason: "approval by someone who isn't the owner", message: `SaaSAllTheThings: ${id} isn't approved, because OpenClaw doesn't know this sender as its owner. The owner approves from their own account (commands.ownerAllowFrom), or in a terminal in the project: bash tools/records.sh approve ${id}` };
+}
+
+// The tool's name. Codex sessions name OpenClaw's own tools gateway_exec, node_exec and gateway_process.
+const toolOf = (event) => String(event.toolName ?? "").toLowerCase().replace(/^(gateway|node)_(?=(exec|process)$)/, "");
+const shellOf = (tool) => (WINDOWS && tool === "exec" ? "PowerShell" : "Bash");
+
+// The files a call of a file tool changes, or null for another tool.
+function changed(tool, event) {
+  const p = event.params ?? {};
+  if (["write", "edit", "multiedit", "notebookedit"].includes(tool)) return named(p);
+  if (tool === "apply_patch") return [...new Set([...patchPaths(p.input ?? p.patch ?? p.command ?? ""), ...(event.derivedPaths ?? [])])];
+  return null;
+}
+
+// A patch's sections: what each does (Add File, Update File, Delete File, Move to), to which file, and the lines it adds there. A
+// move adds what its file does. A header that is indented can be a line of the file above it, so what follows counts for both.
+function sections(text) {
+  const all = [];
+  let open = [];
+  for (const line of String(text).split(/\r?\n/)) {
+    const [, indent, kind, file] = /^(\s*)\*\*\* ((?:Add|Update|Delete) File|Move to):\s*(.+?)\s*$/.exec(line) ?? [];
+    if (file) {
+      if (!indent && kind !== "Move to") open = [];
+      open.push({ kind, file, added: [] });
+      all.push(open.at(-1));
+    } else if (line.startsWith("+")) open.forEach((s) => s.added.push(line.slice(1)));
+  }
+  return all;
+}
+
+// A path with its links followed, as far as it exists.
+function real(file) {
+  try { return fs.realpathSync.native(file); } catch { return path.dirname(file) === file ? file : path.join(real(path.dirname(file)), path.basename(file)); }
+}
+const inAdr = (root, full) => [[root, full], [real(root), real(full)]].some(([r, f]) => /(^|\/)adr\//i.test(shown(r, f)));
+const samePath = (a, b) => a === b || (WINDOWS && a.toLowerCase() === b.toLowerCase());
+
+// The text these edits leave in a file, or null when that isn't certain. OpenClaw looks for each one's old text in the file as it
+// was, and takes text that is only like it when it isn't there, so each must be there word for word, once, and none overlap.
+function editedText(file, edits) {
+  const plain = (t) => t.replace(/\r\n?/g, "\n"), before = plain(fs.readFileSync(file, "utf8"));
+  const places = edits.map((e) => ({ old: plain(e.old_string), text: plain(e.new_string) })).map((e) => ({ ...e, at: e.old ? before.indexOf(e.old) : -1 })).sort((a, b) => a.at - b.at);
+  if (places.some((e, i) => e.at < 0 || before.includes(e.old, e.at + 1) || (i && places[i - 1].at + places[i - 1].old.length > e.at))) return null;
+  return places.reduceRight((text, e) => text.slice(0, e.at) + e.text + text.slice(e.at + e.old.length), before);
+}
+
+// What a call writes to the file full, in Claude Code's names, for the guard to read: whether it gives an ADR the status accepted.
+// A string is why the guard can't tell.
+function written(root, tool, p, full) {
+  if (tool === "write") return { content: String(p.content ?? "") };
+  if (tool === "apply_patch") {
+    const all = sections(p.input ?? p.patch ?? p.command ?? ""), its = all.filter((s) => readings(root, s.file).some((f) => samePath(f, full)));
+    if (its.some((s) => s.kind === "Move to") && inAdr(root, full)) return "this patch moves a file into adr/, so its text, and the status it gives the ADR, isn't in the call. Add the new file with its whole text, and delete the old one";
+    return { content: (its.length ? its : all).flatMap((s) => s.added).join("\n") };
+  }
+  let given = p.edits, unread = false; // OpenClaw also takes the edits as a JSON text
+  if (typeof given === "string") try { given = JSON.parse(given); } catch { unread = true; }
+  const edits = [...(Array.isArray(given) ? given : []), p].map((e) => ({
+    old_string: e?.oldText ?? e?.old_string ?? e?.old_str, new_string: e?.newText ?? e?.new_string ?? e?.new_str, replace_all: e?.replace_all === true,
+  })).filter((e, i, list) => typeof e.old_string === "string" && typeof e.new_string === "string" && !list.slice(0, i).some((o) => o.old_string === e.old_string && o.new_string === e.new_string));
+  if (tool !== "edit" || !inAdr(root, full) || !fs.statSync(full, { throwIfNoEntry: false })?.isFile()) return { edits };
+  const text = unread ? null : editedText(full, edits);
+  if (text === null) return "the guard can't tell what this edit makes of an ADR. Give the edits as a list, and in each copy the exact text it replaces from the file, with enough around it that it's there once, and apart from the other edits";
+  // An ADR that is accepted already needs an approval for any change, and only an edit that says accepted itself asks as well.
+  return /^[\s>*_-]*Status[*_\s]*:[*_\s]*accepted/im.test(fs.readFileSync(full, "utf8")) ? { edits } : { content: text };
+}
+
+// after_tool_call: a command that registered a summary ties it to its session, and after a change of tools/check.cfg the watch
+// keeps the last commit's, so the file guard still knows the record files that one names.
+export async function watchResult(root, event, ctx) {
+  const tool = toolOf(event), command = tidy(event.params?.command);
+  const plain = (f) => f.replace(/[. ]+(?=[/\\]|$)/g, "").toLowerCase();
+  if (tool === "exec" || tool === "bash") {
+    if (typeof command !== "string" || !/records\.sh|check\.cfg/i.test(command)) return;
+    await runScript(root, "record-watch.sh", { ...whoOf(ctx), tool_name: shellOf(tool), tool_input: { command }, tool_response: JSON.stringify(event.result ?? "") });
+  } else if (changed(tool, event)?.some((f) => readings(root, f).some((full) => plain(full) === plain(path.join(root, "tools", "check.cfg"))))) {
+    await runScript(root, "record-watch.sh", { ...whoOf(ctx), tool_name: "Write", tool_input: { file_path: path.join(root, "tools", "check.cfg") } });
+  }
+}
+
+// A session started from this one must work in the same project, where the guards see it. The reason it doesn't, or "".
+function leavesProject(root, p, ctx, projectOfAgent) {
+  if (p.runtime && p.runtime !== "subagent") return `runtime "${p.runtime}"`;
+  for (const name of ["worktree", "projectId", "projectGitUrl", "placement"]) if (p[name]) return name;
+  if (p.cwd && path.resolve(root, expandHome(String(p.cwd))) !== root) return "another cwd";
+  if (p.agentId && agentId(p.agentId) !== agentId(agentOf(ctx)) && projectOfAgent?.(p.agentId) !== root) return `agent "${p.agentId}", which doesn't work in this project`;
+  return "";
+}
+
+// The variables a command may be given, with the values they may have. Any other could change what the command does, or hold a
+// part of it ($G $A, with G=git), where the guard reads only the command's text.
+const ENV = [
+  [/^(CI|NO_COLOR|FORCE_COLOR|PYTHONUTF8)$/, /^(\d|true|false)?$/],
+  [/^(LANG|LC_ALL|LC_CTYPE)$/, /^(C|POSIX|en_US)(\.UTF-?8)?$/i],
+  [/^TERM$/, /^(dumb|xterm(-256color)?)$/],
+  [/^TZ$/, /^UTC$/],
+  [/^CHECK_TIMEOUT$/, /^\d{1,5}$/],
+  [/^CHECK_WAIT$/, /^(\d{1,5}|fast|full)$/],
+];
+const refusedEnv = (env) => Object.entries(env ?? {}).filter(([n, v]) => !ENV.some(([name, value]) => name.test(n) && value.test(String(v)))).map(([n]) => n);
+
+// Judges one tool call of an agent that works in the project at root; projectOfAgent gives another agent's project.
+// Undefined lets it pass.
+// noBuild: why the session's model may not build (mayBuild).
+export async function judge(root, event, ctx = {}, projectOfAgent = undefined, noBuild = "") {
+  const tool = toolOf(event);
+  const p = tool === "exec" || tool === "bash" ? { ...event.params, command: tidy(event.params?.command), workdir: tidy(event.params?.workdir) } : event.params ?? {};
+  const who = whoOf(ctx);
+  if (unconfirmed.has(who.session_id)) {
+    if ((await withdraw(root, who.session_id)) === HOOK_FAILED) return refuse("SaaSAllTheThings: blocked: the hook that reads the human's message for an approval couldn't run, so every approval no commit has used is withdrawn. Tell the human.");
+    return refuse("SaaSAllTheThings: blocked: OpenClaw didn't say whether the approval in this turn came from the owner, so it is withdrawn. The human can approve in their own terminal: bash tools/records.sh approve <id>.");
+  }
+
+  // A Code Mode cell is a program that calls tools, and each of those calls comes here on its own.
+  if (event.toolKind === "code_mode_exec") return undefined;
+  if (inTest(root)) {
+    const why = testRefuses(root, tool, p);
+    if (why) return refuse(`SaaSAllTheThings: blocked: ${why}.`);
+  } else if (noBuild && (["write", "edit", "multiedit", "notebookedit", "apply_patch"].includes(tool) || ((tool === "exec" || tool === "bash") && writes(tool, p, READER_TOOLS)))) {
+    return refuse(`SaaSAllTheThings: blocked: ${noBuild}, so it can read and answer, not change files or run commands that could. Tell the human: \`node .openclaw/doctor.mjs --models\` tests the project's models, and says how to let one build anyway.`);
+  }
+  const role = roleOf(agentOf(ctx));
+  if (role === "reviewer" || role === "researcher") {
+    const why = writes(tool, p, role === "researcher" ? [...READER_TOOLS, ...WEB_TOOLS] : READER_TOOLS);
+    if (why) return refuse(`SaaSAllTheThings: blocked: the ${role} only reads, and ${why}. Report what you found instead.`);
+  }
+  if (tool === "openclaw" || tool === "gateway" || (tool === "plugins" && !["list", "inspect", "search"].includes(p.action))) {
+    return refuse(OWN_SETUP);
+  }
+  if (tool === "sessions_spawn" || tool === "sessions_create") {
+    const why = leavesProject(root, p, ctx, projectOfAgent);
+    if (!why && roleOf(p.agentId) && !(typeof p.model === "string" && p.model.trim())) {
+      return refuse(`SaaSAllTheThings: blocked: the ${roleOf(p.agentId)} is started with an explicit model, the one for the item's size (AGENTS.md › Project rules, Model sizing for OpenClaw), or this session's own model where that has none.`);
+    }
+    return why ? refuse(`SaaSAllTheThings: blocked: a session started with ${why} would work outside this project's guards. Start it without that.`) : undefined;
+  }
+  if (tool === "session_project" && p.action !== "list") {
+    return refuse("SaaSAllTheThings: blocked: this moves the session to another checkout, outside this project's guards. Ask the human.");
+  }
+  if ((tool === "automations" || tool === "cron") && /"(kind|type)":"(command|script)"|"(command|argv|script)":/.test(JSON.stringify(p))) {
+    return refuse("SaaSAllTheThings: blocked: a scheduled command runs without the guards. Schedule a message to the agent instead, or ask the human.");
+  }
+  if (tool === "terminal" && !["list", "read", "resize", "close"].includes(p.action)) {
+    return refuse("SaaSAllTheThings: blocked: text typed into the human's terminal isn't seen by the guards. Run the command with exec.");
+  }
+  if (tool === "process" && ["write", "send-keys", "submit", "paste"].includes(p.action)) {
+    return refuse("SaaSAllTheThings: blocked: text typed into a running command isn't seen by the guards. Run the whole command with exec, or kill this one.");
+  }
+  if (tool === "exec" || tool === "bash") {
+    const names = refusedEnv(p.env);
+    if (names.length) return refuse(`SaaSAllTheThings: blocked: ${names.join(", ")} in env can change what a command does without the guard seeing it. Leave it out, and write the value in the command. Only CI, colour, language and time limit settings pass, with plain values.`);
+    if (typeof p.command !== "string") return refuse("SaaSAllTheThings: blocked: an exec call without a command the guard can read.");
+    if (changesOpenClaw(p.command)) return refuse(OWN_SETUP);
+    // A workdir is a cd the guard would otherwise not see, so it reads one. OpenClaw's exec runs PowerShell on Windows
+    // and a POSIX shell elsewhere.
+    const dir = typeof p.workdir === "string" && p.workdir && path.resolve(root, expandHome(p.workdir)) !== root ? p.workdir : "";
+    if (/['\r\n]/.test(dir)) return refuse("SaaSAllTheThings: blocked: a workdir with a quote or a line break. Use a plain path.");
+    const command = dir ? `cd '${dir.replace(/\\/g, "/")}'\n${p.command}` : p.command;
+    return runGuard(root, "guard-commands.sh", { ...who, tool_name: shellOf(tool), tool_input: { command } });
+  }
+  if (tool === "read") {
+    if (named(p).some((file) => readings(root, file).some(isSecretFile))) {
+      return refuse("SaaSAllTheThings: blocked: this file holds credentials. Ask the human for what you need from it.");
+    }
+    return undefined;
+  }
+  const files = changed(tool, event);
+  if (!files) return undefined;
+  if (!files.length || files.some((f) => typeof f !== "string" || !f)) {
+    return refuse("SaaSAllTheThings: blocked: the guard can't read which file this changes. Name the file's path in the call.");
+  }
+  const asked = [];
+  for (const full of new Set(files.flatMap((f) => readings(root, f)))) {
+    // OpenClaw may run a staged copy (HERE), so the installed one is recognised by its folder.
+    if (inside(HERE, full) || KEPT_FILES.test(full) || KEPT.some((d) => inside(path.join(stateDir(), d), full)) || path.basename(full).toLowerCase() === "openclaw.json") return refuse(OWN_SETUP);
+    const text = written(root, tool, p, full);
+    if (typeof text === "string") return refuse(`SaaSAllTheThings: blocked: ${text}.`);
+    const answer = await runGuard(root, "guard-authority.sh", { ...who, tool_name: "Write", tool_input: { file_path: full, ...text } });
+    if (answer?.block) return answer;
+    if (answer) asked.push({ full, answer }); // a file the guard refuses, later in the call, still blocks all of it
+  }
+  if (asked.length < 2) return asked[0]?.answer;
+  const whys = new Set(asked.map((a) => a.answer.requireApproval.description.split(" File: ")[0]));
+  return request([...whys], `${asked.length} files: ${asked.map((a) => shown(root, a.full)).join(", ")}`);
+}
+
+// The skills with when to use each: OpenClaw lists a skill by its name only, and its description says when it applies.
+// A skill only the human starts (disable-model-invocation) is left out.
+export function skillTriggers(root) {
+  const holds = (d) => fs.existsSync(path.join(root, d)) && fs.readdirSync(path.join(root, d)).some((name) => fs.existsSync(path.join(root, d, name, "SKILL.md")));
+  const base = [".agents/skills", ".claude/skills"].find(holds);
+  if (!base) return "";
+  const lines = [];
+  for (const name of fs.readdirSync(path.join(root, base)).sort()) {
+    const file = path.join(root, base, name, "SKILL.md");
+    if (!fs.existsSync(file)) continue;
+    const head = fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n").split("\n---")[0];
+    const about = /^description:\s*(.+)$/m.exec(head)?.[1];
+    if (about && !/^disable-model-invocation:\s*true/m.test(head)) lines.push(`- ${name}: ${about}`);
+  }
+  return lines.length ? `Read \`${base}/<name>/SKILL.md\` and follow it when the request fits one of these, or starts with /<name>:\n${lines.join("\n")}` : "";
+}
+
+// What a role's agent is told about its role, or the project's agent about the roles it can start.
+function roleContext(id, team) {
+  const me = agentId(id), role = roleOf(me);
+  if (role) {
+    const file = path.join(HERE, "roles", `${role}.md`);
+    const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n").replace(/^---\n[\s\S]*?\n---\n/, "").replace(/<!--[\s\S]*?-->\n?/g, "").trim() : "";
+    const here = role === "builder" ? "In OpenClaw, Write and Edit are `write`, `edit` and `apply_patch`, and Bash is `exec`, which runs PowerShell on Windows."
+      : "In OpenClaw there is no Grep or Glob: search with `exec` and one command that only reads, such as `git grep -n text` or `git ls-files src`. Any other command is refused.";
+    return [`## You are the ${role}`, text, here];
+  }
+  const ready = ROLES.filter((r) => team.includes(`${me}-${r}`));
+  return ready.length ? ["## Your agents", `Start them with \`sessions_spawn\`, always with \`model\`: ${ready.map((r) => `the ${r} is agentId "${me}-${r}"`).join(", ")}.`] : [];
+}
+
+// Where files go. The workspace is the agent's own folder in OpenClaw, whose prompt calls it the place for its memory.
+function filesContext(root, id, workspace) {
+  const memory = "Nothing about the project is remembered outside it: a decision goes in the project's records, never in OpenClaw's memory, MEMORY.md or another file of yours.";
+  const role = roleOf(id);
+  if (role === "reviewer" || role === "researcher") return `You write no files, temporary ones included: what you found goes in your report. ${memory}`;
+  const own = workspace && !inside(root, path.resolve(workspace)) ? `your own folder, \`${workspace.replace(/\\/g, "/")}\`: name them by their full path` : "a folder outside the project, by their full path";
+  return `Temporary files and scripts you only try something with go in ${own}. Everything of the app goes in the project: code, tests, documents and records. ${memory}`;
+}
+
+// What a session in the project is told: how to use this, the project's AGENTS.md, the skills and the rules. OpenClaw cuts a
+// plugin's text from its end, at as many characters as the model's context window has tokens (a quarter of it, at four a
+// token), and the rules alone nearly fill that of a 32K window. So a text that is longer is cut here, at a line's end, and
+// its last line says where to read on.
+// id is the session's agent, team the ids of all agents that work in the project.
+// may is what mayBuild says of the session's model, window its context window as OpenClaw gives it to the hook, and
+// workspace the agent's own folder.
+const NO_WINDOW = 32000, NOTE = 400;
+export function sessionContext(root, id = "", team = [], may = {}, window = NO_WINDOW, workspace = "") {
+  const read = (f) => (fs.existsSync(path.join(root, f)) ? fs.readFileSync(path.join(root, f), "utf8").replace(/\r\n/g, "\n").trimEnd() : "");
+  const head = [
+    `# SaaSAllTheThings project: ${root.replace(/\\/g, "/")}`,
+    "You work in this project and follow its instructions below. When this text's last line says where to read on, do that before any work. When it ends with a note that it was truncated, read `AGENTS.md` and `.satt/rules.md` in the project first.",
+    may.no && `You can read and answer here, and not change files: ${may.no}. When a request needs a change, say so, and that \`node .openclaw/doctor.mjs --models\` tests the project's models.`,
+    may.warning && `Warning: ${may.warning}`,
+    "## Where files go", filesContext(root, id, workspace),
+    ...roleContext(id, team),
+  ].filter(Boolean).join("\n\n");
+  const skills = skillTriggers(root);
+  const parts = [["AGENTS.md", read("AGENTS.md")], ["", skills && `## Skills\n\n${skills}`], [".satt/rules.md", read(".satt/rules.md")]].filter(([, text]) => text);
+  const whole = parts.reduce((text, [file, part]) => `${text}\n\n${file ? `## ${file}\n\n` : ""}${part}`, head);
+  return whole.length <= window ? whole : cutText(head, parts, window - NOTE);
+}
+
+// The text up to the last whole line that fits in room, with a last line that names the file and the line to read on from.
+function cutText(head, parts, room) {
+  let text = head;
+  const rest = [];
+  for (const [file, part] of parts) {
+    const title = file ? `\n\n## ${file}\n\n` : "\n\n";
+    if (!rest.length && text.length + title.length + part.length <= room) { text += title + part; continue; }
+    if (!file) { rest.push(`the \`description\` in each \`${/^Read `(.+?)<name>/m.exec(part)?.[1]}*/SKILL.md\`, which says when to use that skill`); continue; }
+    const lines = part.split("\n");
+    let n = 0;
+    if (!rest.length) for (let size = text.length + title.length; n < lines.length && (size += lines[n].length + 1) <= room; n++);
+    if (n) text += title + lines.slice(0, n).join("\n").trimEnd();
+    rest.push(n ? `\`${file}\` from line ${n + 1}` : `\`${file}\``);
+  }
+  return `${text}\n\nThis text stops here, because this model's context window holds no more of it. Before any work, read on in the project: ${rest.join(", then ")}.`;
+}

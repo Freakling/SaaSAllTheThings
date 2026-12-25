@@ -14,7 +14,7 @@ Check, and report each as ready or missing:
 5. **Integrations:** for each system the customer uses, the contract covers their version (`integrations/<system>/contract.md` › The system), and the per-tenant steps are known.
 6. **Stamp:** pooled (the default), or a silo the human has decided on and priced (`reference/tenancy.md` › Silo-ready). A first silo needs the stamp-move work from roadmap stage 7.
 
-Missing pieces become TASKS.md items (`.satt/tasks.md`), or product questions through `design.md`.
+Missing pieces become TASKS.md items (`.satt/tasks.md`), filed as `rules.md` › Doing the work says (`proposed`, or a `todo` bug under the bugs rule), or product questions through `design.md`.
 
 ## 2. The human's steps
 Write them out for the human, in order, with exactly what to send or click. They're not stored in the repository. Typically:
@@ -25,4 +25,4 @@ Write them out for the human, in order, with exactly what to send or click. They
 5. Smoke test as a user of the new tenant, then set the tenant `active`.
 
 ## 3. Finish
-Report what's ready, what's missing (with the items created), and the steps. Commit any new items as `docs: prepare tenant onboarding` after the human approves; don't name the customer in the commit.
+Report what's ready, what's missing (with the items created), and the steps. The human may want some of the items as `todo`. Write nothing until the human approves a summary of all of it, registered, shown and approved as `design.md` › Summary and approval says (`todo` items are protected; `proposed` ones are free); a chat message or an "Other" answer before then re-opens the options. Commit any new items as `docs: prepare tenant onboarding` after the human approves; don't name the customer in the commit.

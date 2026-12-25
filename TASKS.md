@@ -4,9 +4,122 @@ This is SaaSAllTheThings' own work queue, for developing the framework itself. I
 
 Item format: `framework/.satt/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T63 · B4 · R1
+**Next IDs:** T70 · B12 · R1
 
 ## Queue
+
+### B11 · A command piped into a shell, and a cd in a function or a case, get past the command guard · done · M · agent · high
+- Touches: framework/.claude/hooks/guard-commands.sh, selftest.sh, tests/openclaw-plugin.mjs, CHANGELOG.md, TASKS.md
+- Repro: give the command guard `echo 'git push --force' | bash`, `f() { cd director; rm notes.md; }; f`, `case x in x) cd director; rm notes.md;; esac`, `sudo -u x git rebase main`, or the PowerShell command `(cd director); Remove-Item notes.md` → expected: refused / actual: they passed
+- Found in: Director-Driven-Development B101
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development B101
+
+### T69 · One onboarding for Claude Code and OpenClaw, and dev deploys without a prompt when the director says so · done · M · agent
+- Touches: ONBOARDING.md, README.md, install.sh, framework/.claude/hooks/guard-commands.sh, framework/tools/records.sh, framework/.githooks/pre-commit, framework/.satt/rules.md, framework/.satt/procedures/release.md, skills/saas-design-session/references/rules.md, project/tools/check.cfg, project/AGENTS.md, examples/order-desk/tools/check.cfg, tests/openclaw-plugin.mjs, selftest.sh, CHANGELOG.md, TASKS.md
+- Done when: onboarding detects the assistants, has the user confirm them, and ends when the doctor finds nothing to fix (check) · one item goes from onboarding to an approved commit in Claude Code and in OpenClaw on a throwaway project (check) · `[deploy] dev-apps` in `tools/check.cfg` lets code go to the dev function apps it names without a prompt, read from the last commit and kept by the records gate, off by default, and nothing else goes without one (test) · the selftest passes (check)
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development T377
+
+### T68 · In OpenClaw: a workspace for temporary files, no memory, and programs the agents can find · done · L · agent · high
+- Touches: framework/.openclaw/setup.mjs, doctor.mjs, openclaw.mjs, programs.mjs, plugin/core.js and plugin/index.js, ONBOARDING.md, README.md, PRIVACY.md, tests/openclaw-plugin.mjs, tests/openclaw-scripts.mjs, selftest.sh, CHANGELOG.md, TASKS.md
+- Done when: setup fills each project agent's workspace with short files of ours, keeps a file that is already there, and turns off OpenClaw's instruction files and memory search for these agents only (test) · the agents are told that temporary files go in their workspace and everything of the app in the project (test) · setup finds the programs the workflow and the app's stack need, such as .NET, Node and the Azure CLI, lists them with their folders, and saves the folders for these agents, keeping any already set (test) · the doctor names a program an agent can't run, the stack's toolchain as an agent finds it, a leftover first-run file and a setting that differs, each with its fix (test) · onboarding shows the user the programs and has them confirm (check) · in a real OpenClaw with default settings and only Windows' own PATH, an agent runs `bash tools/records.sh`, puts a temporary script in its workspace and leaves git status clean (check) · the selftest passes (check)
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development T387
+
+### B10 · A long script outlasts the command guard and runs unjudged · done · M · agent · high
+- Touches: framework/.claude/hooks/guard-commands.sh, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: give the command guard a 17 KB `bash <<'E'` body with many `$(...)` that ends in `git push --force` → expected: refused within the hook's 10 seconds / actual: no answer after 18 s, and a hook that times out blocks nothing
+- Found in: Director-Driven-Development B100
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development B100
+
+### B9 · A `<<E` in a commit message hides the commands after it from the command guard · done · S · agent · high
+- Touches: framework/.claude/hooks/guard-commands.sh, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: give the command guard `git commit -m 'see <<E'`, then the line `git push --force`, then the line `E` → expected: refused / actual: it passed as a heredoc's text
+- Found in: Director-Driven-Development B99
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development B99
+
+### B4 · PowerShell could write an approval after a cd into the approvals' state · done · S · agent · high
+- Touches: framework/.claude/hooks/guard-commands.sh, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: in PowerShell, `cd .satt/state; Copy-Item x records\S1.approval` → expected: refused, as with `/` in the path / actual: it ran, since a path with a backslash was read only when the command also named `.satt\` or `state\`
+- Found in: Director-Driven-Development B97
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development B97
+
+### B5 · The command guard misses a wrapper inside a heredoc a shell runs · done · S · agent · high
+- Touches: framework/.claude/hooks/guard-commands.sh, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: `bash <<'E'` with the line `bash -c 'git push --force'` → expected: refused, as the same line typed is / actual: it ran
+- Found in: Director-Driven-Development B96
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development B96
+
+### B6 · The command guard keeps a cd made inside parentheses, and refuses a delete of `build/*/*/*` · done · S · agent · med
+- Touches: framework/.claude/hooks/guard-commands.sh, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: `(cd src && ls); rm director/notes.md` → expected: refused / actual: it ran, and `(cd director && ls); rm src/a` was refused. `rm build/*/*/*` → expected: it runs / actual: refused as if it named the approvals' state
+- Found in: Director-Driven-Development B98
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development B98
+
+### B7 · The command guard misses a delete in `director/` or `.git` by a script in a wrapper after a cd, or in a heredoc · done · S · agent · low
+- Touches: framework/.claude/hooks/guard-commands.sh, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: `cd director && bash -c 'rm notes.md'`, and `bash <<'E'` with the line `rm director/notes.md` → expected: refused / actual: both ran, and the same for `.git`
+- Found in: Director-Driven-Development B91
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development B91
+
+### B8 · An accepted ADR that isn't committed excuses a violation in a commit · done · S · agent · low
+- Touches: framework/tools/check.sh, framework/tools/archcheck.awk, framework/.githooks/pre-commit, framework/.satt/reference/README.md, skills/saas-design-session/references/reference/README.md, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: write an accepted ADR with an `Exception:` line, leave it unstaged, and commit the code that breaks the rule → expected: the commit is refused / actual: it goes through, since the check read `adr/` from the working tree
+- Found in: Director-Driven-Development B93
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development B93
+
+### T67 · The builder, the reviewer and the researcher are OpenClaw agents, and a doctor checks the setup and tests the model · done · M · agent
+- Touches: framework/.openclaw/setup.mjs (new), framework/.openclaw/doctor.mjs (new), framework/.openclaw/qualify.mjs (new), framework/.openclaw/openclaw.mjs (new), framework/.openclaw/plugin/core.js, framework/.satt/procedures/next-task.md, framework/.satt/procedures/refresh-model-sizing.md, framework/.satt/procedures/design.md, framework/.satt/rules.md, skills/saas-design-session/references/, project/AGENTS.md, tests/openclaw-scripts.mjs (new), selftest.sh, CHANGELOG.md, TASKS.md
+- Done when: setup makes the builder, the reviewer and the researcher as OpenClaw agents, and the last two can't write (test) · the doctor names each problem with its fix, the stack's toolchain included, and tests a model on this framework's own procedures; a model that fails can't change files unless the user overrides it (test) · the selftest passes (check)
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development T376
+
+### T66 · The installer takes the assistants to install for, and OpenClaw gets a plugin for the rules, guards and approvals · done · L · agent
+- Touches: install.sh, framework/.openclaw/plugin/ (new), framework/.claude/hooks/guard-authority.sh, framework/.claude/hooks/guard-commands.sh, framework/.claude/settings.json, framework/tools/prototype.sh, tests/openclaw-plugin.mjs (new), selftest.sh, README.md, .claude/CLAUDE.md, CHANGELOG.md, TASKS.md
+- Done when: `install.sh --tools` takes `claude`, `openclaw`, both or `none`, an upgrade keeps the choice, and the OpenClaw skills, guards and roles are copies of their one source (test) · in a SaaSAllTheThings project the plugin gives a session `AGENTS.md`, the rules and the skill triggers, runs the same guard scripts, a guard that can't run blocking the call and their asks becoming approval requests, and records a typed approval of the owner's only (test) · the prompts of `.claude/settings.json` for Azure commands, `git restore`, `git checkout --` and `git -c` come from the command guard, in both assistants (test) · a question to the human names every file a call changes, or the call is refused (test) · a text longer than OpenClaw passes on ends with the file and line to read on from (test) · it leaves other projects alone, those of App Director and Godot Director included (test) · the selftest passes (check)
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development T375
+
+### T65 · Actions that publish ask first, and shell commands stay out of `director/` · done · M · agent
+- Touches: framework/.claude/hooks/guard-commands.sh, framework/.claude/settings.json, framework/.satt/rules.md, skills/saas-design-session/references/rules.md, selftest.sh, README.md, CHANGELOG.md, TASKS.md
+- Done when: a push to main, a tag, a GitHub release and a change of git's settings each ask the director first, and reading them or pushing another branch doesn't (test) · a shell command that writes, moves or deletes in `director/` is blocked, also for a project in Windows' temp folder, and reading there passes (test) · the selftest passes (check)
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development T374
+
+### T64 · Items the assistant files are `proposed`, and the procedures write records through the approved summary · done · M · agent
+- Touches: framework/.satt/rules.md, framework/.satt/tasks.md, framework/.satt/research-domain.md, framework/.satt/procedures/ (acceptance, align, architect, assess, build, design, drift-reset, feedback, integrate, next-task, prototype, prune, research, review, roadmap, security, tenant, ui-design).md, framework/.claude/agents/*.md, skills/saas-design-session/, ONBOARDING.md, README.md, selftest.sh, CHANGELOG.md, TASKS.md
+- Done when: an item the assistant files by itself is `proposed` and no procedure picks it, with the bugs rule and its setting (check) · every procedure that writes records from a conversation registers a summary, shows its lines and waits for the approval (check) · the selftest passes (check)
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development T373
+
+### T63 · A commit gate for records and the director's approval · done · L · agent
+- Touches: framework/tools/records.sh (new), framework/.githooks/pre-commit, framework/.githooks/commit-msg (new), framework/.claude/hooks/record-approval.sh (new), framework/.claude/hooks/record-watch.sh (new), framework/.claude/hooks/record-paths.sh (new), framework/.claude/hooks/guard-authority.sh, framework/.claude/hooks/guard-commands.sh, framework/.claude/settings.json, framework/tools/setup-clone.sh, framework/.satt/rules.md, skills/saas-design-session/references/rules.md, project/tools/check.cfg, examples/order-desk/tools/check.cfg, selftest.sh, README.md, ONBOARDING.md, PRIVACY.md, CHANGELOG.md, TASKS.md
+- Done when: a commit that changes the PRD, the decisions, an ADR, a confirmed user story, or an item's status or outcomes is refused unless the director approved a summary with exactly those lines (test) · only a message that is nothing but an approval word, or the question dialog's Approve option, records an approval, and any other message withdraws one that isn't committed yet (test) · the selftest passes (check)
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development T372
 
 ### T62 · A push of main from a prototype's worktree is refused, not left unchecked · done · S · agent
 - Touches: framework/.githooks/pre-push, framework/tools/prototype.sh, framework/.satt/procedures/prototype.md, README.md, selftest.sh, CHANGELOG.md, TASKS.md

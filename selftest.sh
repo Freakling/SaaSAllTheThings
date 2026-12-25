@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SaaSAllTheThings self-test. It installs the framework into temporary copies of examples/order-desk and
-# tests the installer, the architecture check, the command and authority guards, the Stop hook and
-# the pre-commit hook. Run it after every change to the framework.
+# tests the installer, the architecture check, the command and authority guards, the Stop hook, the
+# pre-commit hook and the records gate. Run it after every change to the framework.
 #
 #   bash selftest.sh
 #
@@ -10,6 +10,7 @@
 # The /ui-design tests use Node when it's installed; the capture of the fixture web app also needs
 # Playwright with Chromium, once: cd tests/ui-web && npm install && npx playwright install chromium
 # (or SATT_PLAYWRIGHT=<a node_modules folder that has playwright>). Without them they're skipped.
+# The OpenClaw plugin's tests need Node too, and no OpenClaw.
 
 set -u
 src="$(cd "$(dirname "$0")" && pwd)"
@@ -28,6 +29,13 @@ expect_output() { # <what> <extended regex> <output>
 }
 expect_no_output() { # <what> <extended regex> <output>
   if [[ $3 =~ $2 ]]; then bad "$1 (unexpected /$2/)" "$3"; else ok "$1"; fi
+}
+# expect_line and expect_no_line read the output line by line (^ and $ are a line's), where expect_output reads it whole.
+expect_line() { # <what> <extended regex> <output>
+  if printf '%s\n' "$3" | grep -qE -- "$2"; then ok "$1"; else bad "$1 (no line matches /$2/)" "$3"; fi
+}
+expect_no_line() { # <what> <extended regex> <output>
+  if printf '%s\n' "$3" | grep -qE -- "$2"; then bad "$1 (a line matches /$2/)" "$3"; else ok "$1"; fi
 }
 # put <file> <text>: write a file (and its folder) with builtins where possible.
 put() { [[ $1 != */* ]] || [ -d "${1%/*}" ] || mkdir -p "${1%/*}"; printf '%s\n' "$2" > "$1"; }
@@ -436,7 +444,7 @@ _ap_ptr_d='Write nothing until the director approves a summary of all of it (`de
 _ap_ptr_o='Write nothing until the human approves a summary of all of it (`.satt/procedures/design.md` '"$_ap_tail"
 _ap_ptr_s='Write nothing until the human (in a workshop, the room) approves a summary of all of it (`.satt/procedures/design.md` '"$_ap_tail"
 _ap_room='A one-to-one session holds its decisions, stories, open questions, actions and ADR drafts in the conversation, shows them as the summary, and writes the notes file after the human approves it. In a live group workshop the scribe still confirms each decision aloud as the room moves on, and the read-back at the end is the summary the room approves; the notes file is written from it.'
-_ap_adr='- **Only the director accepts an ADR.** An ADR is accepted only by the director'"$_ap_q"'s approval of the summary that lists it. The summary names each ADR with its status, and `architect.md` writes the ADR, its exceptions, the TASKS.md items, the AGENTS.md lines and the compliance mapping rows only after that approval. In Claude Code the hook still asks the director to confirm an edit that sets `Status: accepted`.'
+_ap_adr='- **Only the director accepts an ADR.** An ADR is accepted only by the director'"$_ap_q"'s approval of the summary that lists it. The summary names each ADR with its status, and `architect.md` writes the ADR, its exceptions, the TASKS.md items, the AGENTS.md lines and the compliance mapping rows only after that approval. A `proposed` ADR is a draft, free to write, change and delete for the commit gate; any other ADR is a record, so accepting, changing or removing one needs an approval of those lines. In Claude Code the hook still asks the director to confirm an edit that sets `Status: accepted`.'
 _ap_rules="$satt/rules.md"
 _ap_dm="$satt/procedures/design.md"
 _ap_call="$(grep -n '^- \*\*A product call\*\* is anything a user or customer would notice' "$_ap_rules" | cut -d: -f1)"
@@ -453,19 +461,22 @@ _ap_rec="$(grep -n '^## Record each decision in one change$' "$_ap_dm" | cut -d:
   || wired="$wired design.md(Summary and approval between For each question and Record)"
 grep -qF 'Hold the answer in the conversation: nothing is recorded yet, and an answered part is not recorded by itself.' "$_ap_dm" \
   && ! grep -qF 'record only that part' "$_ap_dm" || wired="$wired design.md(the wait holds the answers)"
-grep -qF 'Nothing is written before the human approves it.' "$_ap_dm" && grep -qF 'Approve this summary, or tell me what to change?' "$_ap_dm" \
-  && grep -qF 'Only a yes to the summary as shown approves it.' "$_ap_dm" \
+grep -qF 'Nothing is written before the human approves it.' "$_ap_dm" && grep -qF 'Approve this summary (S<n>), or tell me what to change?' "$_ap_dm" \
+  && grep -qF 'An earlier summary is not approved by a later word.' "$_ap_dm" \
   && grep -qF 'each user story with its ID and its Confirmed date, or `unconfirmed`;' "$_ap_dm" \
   && grep -qF 'each ADR with the status it will be written with;' "$_ap_dm" || wired="$wired design.md(the summary's list)"
-grep -qF 'Write everything the approved summary lists and commit it as one change, `docs: <summary>`' "$_ap_dm" \
+grep -qF 'Write everything the approved summary lists, stage it, and commit it at once as one change, `docs: <summary>`' "$_ap_dm" \
   && grep -qF 'The approval of the summary is the approval to commit (`rules.md` › Git and Azure).' "$_ap_dm" || wired="$wired design.md(Finish)"
-[ "$(grep -cF "$_ap_ptr" "$_ap_dm")" -ge 2 ] && grep -qF 'each ADR the architecture step leads to' "$_ap_dm" \
+_ap_ptr2='Write nothing until the human approves a summary of all of it, registered, shown and approved as'
+_ap_ptr2_d='Write nothing until the director approves a summary of all of it, registered, shown and approved as'
+[ "$(grep -cF "$_ap_ptr2" "$_ap_dm")" -ge 2 ] && grep -qF 'each ADR the architecture step leads to' "$_ap_dm" \
   || wired="$wired design.md(pointers in the validation and the harvest)"
-for _ap_f in research.md next-task.md architect.md integrate.md assess.md acceptance.md feedback.md align.md roadmap.md; do
-  grep -qF "$_ap_ptr" "$satt/procedures/$_ap_f" || wired="$wired $_ap_f(pointer)"
+for _ap_f in research.md architect.md integrate.md assess.md acceptance.md feedback.md align.md roadmap.md security.md tenant.md; do
+  grep -qF "$_ap_ptr2" "$satt/procedures/$_ap_f" || wired="$wired $_ap_f(pointer)"
 done
+grep -qF "$_ap_ptr" "$satt/procedures/next-task.md" || wired="$wired next-task.md(pointer)"
 for _ap_f in ui-design.md drift-reset.md; do
-  grep -qF "$_ap_ptr_d" "$satt/procedures/$_ap_f" || wired="$wired $_ap_f(pointer)"
+  grep -qF "$_ap_ptr2_d" "$satt/procedures/$_ap_f" || wired="$wired $_ap_f(pointer)"
 done
 grep -qF 'Hold the note and the item in the conversation.' "$satt/procedures/research.md" || wired="$wired research.md(holds the note and the item)"
 grep -qF 'A product decision: the summary lists its records, as `design.md` lists them.' "$satt/procedures/next-task.md" \
@@ -485,7 +496,7 @@ grep -qF 'the ADR drafts with the status each will be written with' "$satt/proce
   || wired="$wired assess.md(the summary's list)"
 ! grep -qF 'straight away' "$satt/procedures/feedback.md" || wired="$wired feedback.md(straight away)"
 grep -qF 'Inside a session the fixes join its summary; during onboarding they are approved at `ONBOARDING.md` › 10' "$satt/procedures/align.md"   && ! grep -qF 'If any are missing, rerun the installer.' "$satt/procedures/align.md" || wired="$wired align.md(the fixes join the summary)"
-[ "$(grep -cF "$_ap_ptr_d" "$satt/procedures/drift-reset.md")" -ge 2 ] && grep -q '^## Summary and approval$' "$satt/procedures/drift-reset.md" \
+[ "$(grep -cF "$_ap_ptr2_d" "$satt/procedures/drift-reset.md")" -ge 2 ] && grep -q '^## Summary and approval$' "$satt/procedures/drift-reset.md" \
   && grep -qF 'the design diff' "$satt/procedures/drift-reset.md" \
   && grep -qF 'Commit the reset folder and the records as one change, `docs: drift reset YYYY-MM-DD`' "$satt/procedures/drift-reset.md" \
   || wired="$wired drift-reset.md(the summary, the postmortem's and one commit)"
@@ -502,6 +513,66 @@ _ap_sum="$(grep -n '^### Summary and approval$' "$src/ONBOARDING.md" | cut -d: -
 grep -q 'once the director approves a summary of them' "$src/framework/.claude/skills/design/SKILL.md" || wired="$wired skills/design/SKILL.md(description)"
 [ -z "$wired" ] && ok "nothing is written until the human approves a summary: the rule, the ADR sentence, design.md's Summary and approval, and the pointer in each procedure that records from a conversation" \
   || bad "the approval of a summary isn't wired into:$wired"
+# Proposed items and the records rules (Director-Driven-Development T373): the status exists, nothing picks it, the bugs
+# rule and the message rules are in rules.md once, every procedure that files a bug from what it finds points at the
+# bugs rule, and the check.cfg seed and onboarding carry [records] bugs.
+wired=""
+grep -q '^- \*\*Status\.\*\* `proposed`, `todo`, `in-progress YYYY-MM-DD`' "$satt/tasks.md" && grep -q 'an item that depends on it waits' "$satt/tasks.md" || wired="$wired tasks.md"
+grep -q '^- \*\*The bugs rule\.\*\*' "$satt/rules.md" && grep -q '`\[records\] bugs`' "$satt/rules.md" \
+  && grep -q '^- \*\*A message is not an approval\.\*\*' "$satt/rules.md" && grep -q 'left unanswered is no answer' "$satt/rules.md" \
+  && grep -q 'Neither ever authorises writing a decision' "$satt/rules.md" && grep -q 'An item you file yourself is `proposed`' "$satt/rules.md" || wired="$wired rules.md"
+[ "$(grep -rh '\*\*The bugs rule\.\*\*' "$satt" | wc -l | tr -d ' ')" = 1 ] || wired="$wired the bugs rule(not in one place)"
+grep -q 'A `proposed` item is never a candidate' "$satt/procedures/next-task.md" && grep -q 'filed `proposed`' "$satt/procedures/next-task.md" \
+  && grep -q 'every `proposed` item the run filed' "$satt/procedures/next-task.md" || wired="$wired next-task.md"
+grep -q 'a `proposed` item becomes `todo`' "$satt/procedures/design.md" || wired="$wired design.md"
+for _p in review research tenant security; do
+  grep -q '`proposed`' "$satt/procedures/$_p.md" || wired="$wired $_p.md"
+done
+for _p in ui-design acceptance feedback tenant security; do
+  grep -q 'the bugs rule' "$satt/procedures/$_p.md" || wired="$wired $_p.md(the bugs rule)"
+done
+grep -q '^bugs = cited$' "$src/project/tools/check.cfg" && grep -q '`\[records\] bugs`' "$src/ONBOARDING.md" || wired="$wired check.cfg/ONBOARDING.md"
+[ -z "$wired" ] && ok "the proposed status, the bugs rule, the message rules and the [records] bugs setting are wired into the rules, the procedures and onboarding" \
+  || bad "the proposed status and the records rules aren't wired into:$wired"
+
+# The procedures write records through the approved summary (Director-Driven-Development T373): design.md holds the
+# steps once (register, show word for word with the id, only a recorded approval, commit after it), the other
+# procedures point there, none still asks for a yes to an unregistered summary, next-task.md commits a decision's
+# records before the rebuild and takes the final report from records.sh report, build.md and the agents say a subagent
+# reports record text and never writes it, and the changelog keeps the upgrade points.
+wired=""
+_dd="$satt/procedures/design.md"
+grep -q '^2\. \*\*Register it\.\*\*' "$_dd" && grep -qF 'bash tools/records.sh summary <file>' "$_dd" \
+  && grep -q '^3\. \*\*Show it\.\*\*' "$_dd" && grep -qF 'word for word, with the id' "$_dd" \
+  && grep -q '^4\. \*\*Only a recorded approval counts\.\*\*' "$_dd" && grep -qF 'bash tools/records.sh approve <id>' "$_dd" \
+  && grep -qF 'Write these only after the approval is recorded' "$_dd" && grep -qF 'bash tools/records.sh trailer' "$_dd" \
+  && grep -qF 'Never change a summary to match what was written' "$_dd" || wired="$wired design.md"
+for _p in "$satt"/procedures/*.md; do
+  grep -qF 'Approve this summary, or tell me' "$_p" && wired="$wired ${_p##*/}(asks without registering)"
+  case "${_p##*/}" in next-task.md) continue ;; esac
+  grep -qF -e "$_ap_ptr" -e "$_ap_ptr_d" "$_p" && wired="$wired ${_p##*/}(an unregistered pointer)"
+done
+grep -qF 'commit its records at once, as their own commit, before the rebuild' "$satt/procedures/next-task.md" \
+  && grep -qF 'bash tools/records.sh report <the commit the run started from>' "$satt/procedures/next-task.md" || wired="$wired next-task.md"
+grep -qF 'bash tools/records.sh trailer' "$satt/procedures/architect.md" || wired="$wired architect.md(Finish)"
+grep -qF 'bash tools/records.sh summary' "$satt/rules.md" && grep -qF 'only an approval the tool recorded counts' "$satt/rules.md" \
+  && grep -qF 'carries the `Approved:` line' "$satt/rules.md" || wired="$wired rules.md"
+grep -qF 'report record text and never write it' "$satt/procedures/build.md" || wired="$wired build.md(who records)"
+grep -qF 'report record text and never write it' "$satt/rules.md" || wired="$wired rules.md(who records)"
+for _a in builder reviewer researcher; do
+  _af="$src/framework/.claude/agents/$_a.md"
+  grep -qF 'ile guard refuses a subagent' "$_af" && grep -qF 'is never approved' "$_af" && grep -q 'record text' "$_af" || wired="$wired agents/$_a.md"
+done
+grep -qF 'the commit refuses record lines no approval covers' "$src/README.md" || wired="$wired README.md"
+grep -qF '`[approval] words`' "$src/ONBOARDING.md" && grep -qF 'needs no registered summary' "$src/ONBOARDING.md" || wired="$wired ONBOARDING.md"
+grep -qF 'exist only in an installed app' "$src/skills/saas-design-session/SKILL.md" || wired="$wired saas-design-session"
+# The changelog section that holds this change, whether it is still Unreleased or already a release.
+_unrel="$(awk '/^## /{ if (hit) exit; sec = "" } { sec = sec $0 "\n" } /The procedures write records through the approved summary/{ hit = 1 } END { if (hit) printf "%s", sec }' "$src/CHANGELOG.md")"
+for _pt in '.claude/settings.json.satt-new' 'bash tools/setup-clone.sh' '`[approval]`' 'Lines already committed aren'; do
+  case "$_unrel" in *"$_pt"*) ;; *) wired="$wired CHANGELOG.md($_pt)" ;; esac
+done
+[ -z "$wired" ] && ok "the procedures write records through the approved summary, and the agents, the docs and the changelog say so" \
+  || bad "the approved summary isn't wired into:$wired"
 # The design-session skill runs in the Claude apps without subagents, so it leaves the research procedure out and says so.
 if [ ! -e "$src/skills/saas-design-session/references/procedures/research.md" ] && [ ! -e "$src/skills/saas-design-session/references/research-domain.md" ] \
     && grep -q 'research assistant' "$src/skills/saas-design-session/SKILL.md"; then
@@ -598,7 +669,7 @@ onboarding_ids="$(_model_ids "$src/ONBOARDING.md")"
 grep -qF "retries once on the next size" "$src/README.md" \
   && ok "README.md model sizing paragraph matches the canonical wording" \
   || bad "README.md model sizing paragraph is missing the canonical wording"
-git -C "$src" grep -qrl $'\xe2\x80\x93\|\xe2\x80\x94' -- '*.md' '*.sh' '*.txt' '*.cfg' 2>/dev/null \
+git -C "$src" grep -qrl $'\xe2\x80\x93\|\xe2\x80\x94' -- '*.md' '*.sh' '*.txt' '*.cfg' '*.js' '*.mjs' '*.json' 2>/dev/null \
   && bad "en/em dashes found in tracked text files: run the dash removal" \
   || ok "no en/em dashes in tracked text files"
 
@@ -725,7 +796,7 @@ out="$(bash "$src/install.sh" . 2>&1)"
 
 core_only="$work/core-only"; new_repo "$core_only"
 out="$(bash "$src/install.sh" --tools none "$core_only" 2>&1)"
-if [ ! -e "$core_only/.claude" ] && [ ! -e "$core_only/CLAUDE.md" ] && [ -f "$core_only/AGENTS.md" ] && [ -f "$core_only/.satt/rules.md" ]; then
+if [ ! -e "$core_only/.claude" ] && [ ! -e "$core_only/CLAUDE.md" ] && [ ! -e "$core_only/.agents" ] && [ ! -e "$core_only/.openclaw" ] && [ -f "$core_only/AGENTS.md" ] && [ -f "$core_only/.satt/rules.md" ]; then
   ok "--tools none installs the tool-neutral core only"
 else
   bad "--tools none installs the tool-neutral core only" "$out"
@@ -827,6 +898,130 @@ git checkout -q -- .satt 2>/dev/null; git add -A >/dev/null 2>&1; git_q commit -
 (cd "$work" && mkdir -p put-scratch && cd put-scratch && put notes.txt x && put sub/a.txt y && [ -f notes.txt ] && [ "$(< notes.txt)" = x ] && [ -f sub/a.txt ] && [ "$(< sub/a.txt)" = y ]) 2>/dev/null
 expect_status "put writes a name without a slash as a file, and a name with a folder under its folder" 0 $?
 
+# --- OpenClaw -------------------------------------------------------------------------------------
+echo "OpenClaw"
+# --detect says which assistants it finds, and installs nothing.
+mkdir -p "$work/detect-app" "$work/detect-home/.openclaw" "$work/detect-bin"; git -C "$work/detect-app" init -q
+printf '#!/bin/sh\n' > "$work/detect-bin/claude"; chmod +x "$work/detect-bin/claude"
+out="$(HOME="$work/detect-home" CLAUDE_CONFIG_DIR= OPENCLAW_STATE_DIR= PATH="$work/detect-bin:/usr/bin:/bin" bash "$src/install.sh" --detect "$work/detect-app" 2>&1)"; expect_status "the installer detects assistants" 0 $? "$out"
+expect_line "it finds Claude Code by its program" "^claude: yes [(]claude is installed[)]$" "$out"
+expect_line "and OpenClaw by its folder" "^openclaw: yes [(].*/.openclaw exists[)]$" "$out"
+[ "$(ls -A "$work/detect-app")" = .git ] && ok "and installs nothing" || bad "and installs nothing" "$(ls -A "$work/detect-app")"
+out="$(HOME="$work" CLAUDE_CONFIG_DIR= OPENCLAW_STATE_DIR= PATH="/usr/bin:/bin" bash "$src/install.sh" --detect "$work/detect-app" 2>&1)"
+expect_line "it says when an assistant isn't there" "^openclaw: no$" "$out"
+# --director makes director/ and its README for onboarding, only where they are missing, and installs nothing. The guards let its
+# commands through, exactly as ONBOARDING.md writes them (the assistant's own writes there are refused).
+dir_app="$work/director-app"; mkdir -p "$dir_app"
+out="$(bash "$src/install.sh" --director "$dir_app" 2>&1)"; expect_status "makes director/ without installing" 0 $? "$out"
+[ -s "$dir_app/director/README.md" ] && [ ! -e "$dir_app/director/ui" ] && [ "$(ls -A "$dir_app")" = director ] \
+  && ok "--director makes director/ and its README, and nothing else" || bad "--director makes director/ and its README, and nothing else" "$(ls -AR "$dir_app")"
+echo "my own" > "$dir_app/director/README.md"; echo sketch > "$dir_app/director/notes.md"
+out="$(cd "$dir_app" && bash "$src/install.sh" --director-ui . 2>&1)"; expect_status "adds director/ui/ when asked" 0 $? "$out"
+[ -d "$dir_app/director/ui" ] && [ "$(cat "$dir_app/director/README.md" "$dir_app/director/notes.md")" = "my own
+sketch" ] && ok "--director-ui adds director/ui/ and leaves what is in director/" || bad "--director-ui adds director/ui/ and leaves what is in director/" "$(ls -AR "$dir_app")"
+_dc_bad=""
+for c in "$(grep -o 'bash "\$SATT/install\.sh" --director \.' "$src/ONBOARDING.md" | head -n 1)" "$(grep -o 'bash "\$SATT/install\.sh" --director-ui \.' "$src/ONBOARDING.md" | head -n 1)"; do
+  [ -n "$c" ] || { _dc_bad="$_dc_bad; ONBOARDING.md lacks a command"; continue; }
+  c="${c//\"/\\\"}"
+  o="$(cd "$dir_app" && printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$c" | bash "$src/framework/.claude/hooks/guard-commands.sh" 2>&1)" && [ -z "$o" ] || _dc_bad="$_dc_bad; $c: $o"
+done
+[ -z "$_dc_bad" ] && ok "the command guard passes ONBOARDING.md's commands that make director/" || bad "the command guard passes ONBOARDING.md's commands that make director/" "$_dc_bad"
+# One onboarding for both: it detects, has the human confirm, installs for the chosen ones, and ends with the doctor.
+_ob="$src/ONBOARDING.md"; _ob_bad=""; _ob_at=0
+for c in 'bash "$SATT/install.sh" --detect .' '**Confirm.** Tell the human what was found' '--tools <claude|openclaw|claude,openclaw|none> .' '`tools/check.cfg` › `[deploy] dev-apps`' \
+  '## 11. OpenClaw' 'node .openclaw/setup.mjs --agent <id>' 'node .openclaw/doctor.mjs --model <provider/model>' '`Model sizing for OpenClaw` block' '**Done** when the doctor ends with "All good"'; do
+  _ob_n="$(awk -v from="$_ob_at" -v s="$c" 'NR >= from && index($0, s) { print NR; exit }' "$_ob")"
+  [ -n "$_ob_n" ] && _ob_at="$_ob_n" || _ob_bad="$_ob_bad; $c"
+done
+[ -z "$_ob_bad" ] && ok "onboarding detects the assistants, has them confirmed, asks about dev deploys and ends with the doctor, in that order" \
+  || bad "onboarding detects the assistants, has them confirmed, asks about dev deploys and ends with the doctor, in that order" "missing or out of order:$_ob_bad"
+# --tools picks the assistant adapters. OpenClaw's skills are copies of the Claude ones, made by the installer.
+tools_app="$work/tools-both"; new_repo "$tools_app"
+out="$(bash "$src/install.sh" --tools claude,openclaw "$tools_app" 2>&1)"; expect_status "installs for Claude Code and OpenClaw" 0 $? "$out"
+[ -f "$tools_app/.claude/settings.json" ] && [ -f "$tools_app/CLAUDE.md" ] && diff -r "$src/framework/.claude/skills" "$tools_app/.agents/skills" >/dev/null \
+  && ok "both adapters are there, and .agents/skills is the same as the Claude skills" \
+  || bad "both adapters are there, and .agents/skills is the same as the Claude skills" "$out $(diff -r "$src/framework/.claude/skills" "$tools_app/.agents/skills" 2>&1)"
+[ ! -e "$src/framework/.agents/skills" ] && ok "the framework keeps one copy of the skills" \
+  || bad "the framework keeps one copy of the skills" "framework/.agents/skills exists: the installer makes it from framework/.claude/skills"
+grep -q "$(printf '\t').agents/skills/next-task/SKILL.md$" "$tools_app/.satt/manifest" && grep -qxF '# tools claude openclaw' "$tools_app/.satt/manifest" \
+  && grep -qxF '/.agents/skills/** text eol=lf' "$tools_app/.gitattributes" \
+  && ok "the manifest records the skills and the choice, and .gitattributes covers them" || bad "the manifest records the skills and the choice, and .gitattributes covers them" "$(head -n 4 "$tools_app/.satt/manifest")"
+printf 'my own line\n' >> "$tools_app/.agents/skills/prune/SKILL.md"
+rm "$tools_app/.agents/skills/align/SKILL.md"
+out="$(bash "$src/install.sh" "$tools_app" 2>&1)"; expect_status "an upgrade without --tools runs" 0 $? "$out"
+expect_output "it keeps the earlier choice, and puts back only the missing skill" "1 new, 0 updated" "$out"
+grep -q 'my own line' "$tools_app/.agents/skills/prune/SKILL.md" && cmp -s "$src/framework/.claude/skills/align/SKILL.md" "$tools_app/.agents/skills/align/SKILL.md" \
+  && ok "and a skill the app changed stays as it is" || bad "and a skill the app changed stays as it is" "$out"
+# A skill the app and this version both changed: the new one, from the skills' one source, is written beside it.
+awk -F'\t' -v OFS='\t' '$2 == ".agents/skills/prune/SKILL.md" { $1 = "0" } { print }' "$tools_app/.satt/manifest" > "$work/manifest-both" && cp "$work/manifest-both" "$tools_app/.satt/manifest"
+out="$(bash "$src/install.sh" "$tools_app" 2>&1)"
+cmp -s "$src/framework/.claude/skills/prune/SKILL.md" "$tools_app/.agents/skills/prune/SKILL.md.satt-new" && grep -q 'my own line' "$tools_app/.agents/skills/prune/SKILL.md" \
+  && ok "one both sides changed gets the new version beside it" || bad "one both sides changed gets the new version beside it" "$out"
+
+claw_app="$work/tools-claw"; new_repo "$claw_app"
+out="$(bash "$src/install.sh" --tools=openclaw "$claw_app" 2>&1)"; expect_status "installs for OpenClaw alone" 0 $? "$out"
+[ ! -e "$claw_app/.claude" ] && [ ! -e "$claw_app/CLAUDE.md" ] && [ -f "$claw_app/.agents/skills/next-task/SKILL.md" ] && [ -f "$claw_app/AGENTS.md" ] \
+  && ok "OpenClaw alone gets the core and its skills, and no Claude files" || bad "OpenClaw alone gets the core and its skills, and no Claude files" "$(ls -A "$claw_app")"
+_guards_same=1
+for _g in guard-commands.sh guard-authority.sh record-approval.sh record-paths.sh record-watch.sh; do
+  cmp -s "$src/framework/.claude/hooks/$_g" "$claw_app/.openclaw/plugin/guards/$_g" || _guards_same=0
+done
+for _g in builder reviewer researcher; do cmp -s "$src/framework/.claude/agents/$_g.md" "$claw_app/.openclaw/plugin/roles/$_g.md" || _guards_same=0; done
+[ "$_guards_same" -eq 1 ] && [ ! -e "$src/framework/.openclaw/plugin/guards" ] && ok "the OpenClaw plugin gets copies of the guards, which have one source" \
+  || bad "the OpenClaw plugin gets copies of the guards, which have one source" "$(ls -R "$claw_app/.openclaw" 2>&1)"
+if command -v node >/dev/null 2>&1; then
+  mkdir -p "$claw_app/director" "$work/not-a-project"
+  out="$(node "$src/tests/openclaw-plugin.mjs" "$claw_app" "$work/not-a-project" 2>&1)"; _rc=$?
+  printf '%s\n' "$out" | grep -E '^  (ok|note) ' || true
+  _n="$(printf '%s\n' "$out" | grep -c '^  ok ')"; passed=$((passed + _n))
+  [ "$_rc" -eq 0 ] && [ "$_n" -gt 0 ] && ok "the OpenClaw plugin loads the rules and runs the guards" \
+    || bad "the OpenClaw plugin loads the rules and runs the guards" "$(printf '%s\n' "$out" | grep -v '^  ok ')"
+else
+  printf '  skip  the OpenClaw plugin (needs Node)\n'
+fi
+# setup.mjs, doctor.mjs and the model test come with the OpenClaw adapter, and an upgrade keeps them in step.
+_scripts=1
+for _g in openclaw programs setup doctor qualify; do
+  cmp -s "$src/framework/.openclaw/$_g.mjs" "$claw_app/.openclaw/$_g.mjs" && grep -q "$(printf '\t').openclaw/$_g.mjs$" "$claw_app/.satt/manifest" || _scripts=0
+done
+[ "$_scripts" -eq 1 ] && ok "OpenClaw gets the setup, the programs list, the doctor and the model test" || bad "OpenClaw gets the setup, the programs list, the doctor and the model test" "$(ls -A "$claw_app/.openclaw" 2>&1)"
+rm "$claw_app/.openclaw/doctor.mjs"
+grep -v "$(printf '\t').openclaw/qualify.mjs$" "$claw_app/.satt/manifest" > "$work/manifest-claw" && cp "$work/manifest-claw" "$claw_app/.satt/manifest"
+rm "$claw_app/.openclaw/qualify.mjs"
+out="$(bash "$src/install.sh" "$claw_app" 2>&1)"
+cmp -s "$src/framework/.openclaw/doctor.mjs" "$claw_app/.openclaw/doctor.mjs" && cmp -s "$src/framework/.openclaw/qualify.mjs" "$claw_app/.openclaw/qualify.mjs" \
+  && ok "an upgrade puts back a missing script and adds a new one" || bad "an upgrade puts back a missing script and adds a new one" "$out"
+if command -v node >/dev/null 2>&1; then
+  scripts_app="$work/scripts-claw"; new_repo "$scripts_app"
+  bash "$src/install.sh" --tools openclaw "$scripts_app" >/dev/null 2>&1; mkdir -p "$scripts_app/director"
+  out="$(node "$src/tests/openclaw-scripts.mjs" "$scripts_app" 2>&1)"; _rc=$?
+  printf '%s\n' "$out" | grep -E '^  ok ' || true
+  _n="$(printf '%s\n' "$out" | grep -c '^  ok ')"; passed=$((passed + _n))
+  [ "$_rc" -eq 0 ] && [ "$_n" -gt 0 ] && ok "the OpenClaw setup, doctor and model test work, against a stand-in for OpenClaw" \
+    || bad "the OpenClaw setup, doctor and model test work, against a stand-in for OpenClaw" "$(printf '%s\n' "$out" | grep -v '^  ok ')"
+else
+  printf '  skip  the OpenClaw setup and doctor (needs Node)\n'
+fi
+plain_app="$work/tools-default"; new_repo "$plain_app"
+out="$(bash "$src/install.sh" "$plain_app" 2>&1)"
+[ -f "$plain_app/.claude/settings.json" ] && [ -f "$plain_app/CLAUDE.md" ] && [ ! -e "$plain_app/.agents" ] && [ ! -e "$plain_app/.openclaw" ] \
+  && ok "without --tools a new app gets the Claude Code adapter only" || bad "without --tools a new app gets the Claude Code adapter only" "$out"
+
+# An app from before --tools has no # tools line: it keeps the Claude adapter. Changing the choice removes
+# the adapter that isn't chosen any more, except a file the app changed.
+grep -v '^# tools ' "$plain_app/.satt/manifest" > "$work/manifest-old" && cp "$work/manifest-old" "$plain_app/.satt/manifest"
+out="$(bash "$src/install.sh" "$plain_app" 2>&1)"
+expect_output "an app from before --tools keeps the Claude adapter" "0 new, 0 updated" "$out"
+printf '# mine\n' >> "$plain_app/.claude/hooks/release-check.sh"
+out="$(bash "$src/install.sh" --tools openclaw "$plain_app" 2>&1)"; expect_status "changes the choice" 0 $? "$out"
+[ ! -e "$plain_app/.claude/settings.json" ] && [ -f "$plain_app/.claude/hooks/release-check.sh" ] && [ -f "$plain_app/.agents/skills/design/SKILL.md" ] \
+  && ok "the old adapter goes, apart from the file the app changed, and the new one arrives" \
+  || bad "the old adapter goes, apart from the file the app changed, and the new one arrives" "$out"
+out="$(bash "$src/install.sh" --tools codex "$core_only" 2>&1)"; expect_status "refuses an unknown tool" 1 $? "$out"
+expect_output "and names the ones it knows" "known: claude openclaw, none" "$out"
+out="$(bash "$src/install.sh" --tools none,claude "$core_only" 2>&1)"; expect_status "refuses none beside a tool" 1 $? "$out"
+out="$(cd "$core_only" && bash "$src/install.sh" --tools 2>&1)"; expect_status "refuses --tools without a value" 1 $? "$out"
+
 # --- command guard (Claude Code PreToolUse hook on Bash) ----------------------------------------
 echo "command guard"
 # The wildcard git rules take any flag, and some git flags write a file (--output), read a file
@@ -912,6 +1107,7 @@ printf '{\n  "permissions": {\n    "deny": [\n      "Read(~/.ssh/**)",\n      "R
 [ "$(read_deny_missing "$work/read-deny-no-recursive-pem.json")" = 'Read(**/*.pem)' ] || read_planted="$read_planted recursive-pem"
 [ -z "$read_planted" ] && ok "the Read deny check flags each missing credential-store and secret-file rule, and passes settings that deny all twenty-three" \
   || bad "the Read deny check misses a planted case:$read_planted"
+nl=$'\n'
 guard_dir="$work/guard-cases"; mkdir -p "$guard_dir"
 git_fail=""
 guard_report() { # guard_report <failed cases> <what is wrong> <what holds>: one line for a block of cases, and the failed ones under it
@@ -2466,8 +2662,9 @@ EOF
   gd_body=""; py_body=""
   for ((gi = 1; gi <= 900; gi++)); do gd_body+="\$AnimationPlayer.play(\"walk_$gi\")"$'\n'; py_body+="\$copy_$gi = python3 -c \"print($gi)\""$'\n'; done
   slow_cmds=("cat > scripts/hero.gd <<'EOF'"$'\n'"$gd_body""EOF" "\$gd = @'"$'\n'"$gd_body""'@"$'\n'"Set-Content -Path scripts/hero.gd -Value \$gd" \
-    "\$gd = @'"$'\n'"$py_body""'@"$'\n'"Set-Content -Path scripts/hero.py -Value \$gd")
-  slow_tools=(Bash PowerShell PowerShell); slow_fail=""; slow_times=""
+    "\$gd = @'"$'\n'"$py_body""'@"$'\n'"Set-Content -Path scripts/hero.py -Value \$gd" \
+    "@'"$'\n# director\n'"$gd_body""'@ | Set-Content scripts/hero.gd; rm old.gd")   # names director beside a command that writes
+  slow_tools=(Bash PowerShell PowerShell PowerShell); slow_fail=""; slow_times=""
   TIMEFORMAT=%R
   for ((si = 0; si < ${#slow_cmds[@]}; si++)); do
     json_str "${slow_cmds[si]}"
@@ -2517,6 +2714,86 @@ EOF
   unset TIMEFORMAT
   rm -f "$guard_dir/slow.json" "$guard_dir/slow.time"
   guard_report "$slow_fail" "the guard is too slow on a long body that names bash.exe and git.exe -c, reads a here-string's body as commands, or exits non-zero on one" "the guard reads a 14 KB heredoc and here-string that name bash.exe and git.exe -c, each in under 5 seconds, the here-string in about the heredoc's time:$slow_times"
+
+  # A long script a shell runs gets an answer in time (Director-Driven-Development B100): a hook that runs past its 10 seconds blocks
+  # nothing. 290 lines with substitutions (about 17 KB) in bash <<'E', ending in a force push, are refused; without the push they pass,
+  # or are refused as too long on a slow machine, never without an answer; and so is one of 70 KB. Each in 9 seconds or less, side
+  # by side. The lines are escaped once and repeated as JSON, since json_str walks its text a character at a time.
+  slow_fail=""
+  if [ -f .claude/hooks/guard-commands.sh ]; then
+    json_str $'x="$(basename "$(dirname "$f")")"; echo "$x" | sed "s/a/b/"\n'
+    slow_body=""; for ((si = 0; si < 290; si++)); do slow_body+="$JSON_STR"; done
+    slow_head='{"session_id":"s","tool_name":"Bash","tool_input":{"command":"bash <<'"'E'"'\n'
+    printf '%s%sgit push --force\nE"}}' "$slow_head" "$slow_body" > "$guard_dir/slow-push.json"
+    printf '%s%secho done\nE"}}' "$slow_head" "$slow_body" > "$guard_dir/slow-plain.json"
+    printf '%s%s%s%s%sgit push --force\nE"}}' "$slow_head" "$slow_body" "$slow_body" "$slow_body" "$slow_body" > "$guard_dir/slow-huge.json"
+    for slow_case in push plain huge; do
+      (
+        slow_t0=$SECONDS
+        bash .claude/hooks/guard-commands.sh < "$guard_dir/slow-$slow_case.json" > /dev/null 2> "$guard_dir/slow-$slow_case.err"; slow_rc=$?
+        printf '%s %s\n' "$slow_rc" "$((SECONDS - slow_t0))" > "$guard_dir/slow-$slow_case.rc"
+      ) &
+    done
+    wait
+    for slow_case in push plain huge; do
+      read -r slow_rc slow_s < "$guard_dir/slow-$slow_case.rc"
+      [ "$slow_s" -le 9 ] || slow_fail="$slow_fail"$'\n'"  ($slow_case) the guard took ${slow_s}s, over 9 seconds"
+      [ "$slow_rc" = 2 ] || { [ "$slow_case" = plain ] && [ "$slow_rc" = 0 ]; } || slow_fail="$slow_fail"$'\n'"  ($slow_case) the guard exited $slow_rc"
+      if [ "$slow_case" = plain ] && [ "$slow_rc" = 2 ] && ! grep -q "too long for the guard to read in time.*Write the script to a file" "$guard_dir/slow-plain.err"; then
+        slow_fail="$slow_fail"$'\n'"  (plain) refused without saying it is too long: $(<"$guard_dir/slow-plain.err")"
+      fi
+    done
+    rm -f "$guard_dir"/slow-*
+  fi
+  guard_report "$slow_fail" "the guard gives no answer in time on a long script a shell runs, passes one with a force push, or refuses a plain one without a reason (B100)" "the guard answers in 9 seconds or less on a long script a shell runs, and refuses one with a force push or one it can't read in time (B100)"
+  git_fail=""
+  # A command over 3000 characters is read by a second bash, whose block, ask and pass reach the caller.
+  if [ -f .claude/hooks/guard-commands.sh ]; then
+    slow_body=""; for ((si = 0; si < 70; si++)); do slow_body+=$'# a comment of about fifty characters, to be long\n'; done
+    guard 2 "$slow_body"$'git push --force' Bash 'force-push'
+    guard 0 "$slow_body"$'git status'
+    slow_out="$(printf '{"tool_name":"Bash","tool_input":{"command":"%sgit push origin main"}}' "${slow_body//$'\n'/\\n}" | bash .claude/hooks/guard-commands.sh 2>/dev/null)"
+    [[ $slow_out == '{"hookSpecificOutput"'*'"ask"'*'push to main'* ]] || git_fail=$'\n'"  a long command with a push to main isn't asked about: $slow_out"
+  fi
+  guard_run
+  guard_report "$git_fail" "the guard's answer on a command over 3000 characters is lost" "the guard's block, ask and pass on a command over 3000 characters reach the caller"
+
+  # A << opens a heredoc only where the shell reads one (Director-Driven-Development B99): not in a quoted string, a comment,
+  # arithmetic, ${...} or an array's subscript, so the lines after it are commands. A quoted delimiter is read whole.
+  git_fail=""
+  if [ -f .claude/hooks/guard-commands.sh ]; then
+    for cmd in \
+        $'git commit -m \'see <<E\'\ngit push --force\nE' \
+        $'git commit -m "see <<E"\ngit push --force\nE' \
+        $'git commit -m \'see <<E\'\nrm director/notes.md\nE' \
+        $'git commit -m \'line one\nsee <<E\nend\'\ngit push --force\nE' \
+        $'git commit -m $\'it\\\'s <<E\'\ngit push --force\nE' \
+        $'git commit -m "a <<E"\nbash -c \'git push --force\'\nE' \
+        $'git commit -m \'<<\'; bash <<\'E\'\ngit push --force\nE' \
+        $'git status # see <<E\ngit push --force\nE' \
+        $'cat > n.txt $((1<<E))\ngit push --force\nE' \
+        $'cat $[1<<E]\ngit push --force\nE' \
+        $'cat ${x:-<<E}\ngit push --force\nE' \
+        $'cat <<\'E X\'\nhi\nE X\ngit push --force\nE' \
+        $'cat > n.txt <<\'E.x\'\nhi\nE.x\ngit push --force\nE' \
+        $'echo \'see <<E\'\nsleep 900\nE'; do
+      guard 2 "$cmd"
+    done
+    guard 2 $'git commit -m "see <<E"\ngit push --force\nE' PowerShell
+    for cmd in \
+        $'git commit -F - <<\'E\'\nit\'s: git push --force is refused\nE' \
+        $'git commit -m "$(cat <<\'E\'\nit\'s: git push --force is refused\nE\n)" -- a.js && ls' \
+        $'# it\'s a comment\ngit commit -m "it\'s" -F - <<E\ngit push --force\nE' \
+        $'git commit -F - <<-\\E 2>&1 | tail -3\ngit push --force\n\tE' \
+        $'x=$((1 + 2)); (cd src; cat > n.txt <<"E"\ngit push --force\nE\n)' \
+        $'git commit -F - <<\'END-1\'\ngit push --force\nEND-1' \
+        $'git commit -m "see <<E"\ngit status' \
+        "git commit -m 'says git push --force is refused'"; do
+      guard 0 "$cmd"
+    done
+  fi
+  guard_run
+  guard_report "$git_fail" "the guard hook takes a << that opens no heredoc for one, or misses one that does (B99)" "the guard hook reads the lines after a << in a quoted string, a comment or arithmetic as commands, and a real heredoc's as its body (B99)"
 
   # A variable in a git command's words (B37): the guard can't read what it holds. A variable that the command assigns once,
   # to a plain value, is read as that value, so FLAG=--force; git push $FLAG is the force push it is. Any other unquoted
@@ -3817,6 +4094,143 @@ EOF
   guard_run
   guard_report "$git_fail" "the guard hook passes a Python with no script, no -c, no -m and nothing fed to it, or blocks one that has a script, a file or a pipe fed to it, or text that names Python (B66)" "the guard hook blocks a Python with nothing to run, bare, behind a path, a quote or a wrapper, in a chain, in the Bash and the PowerShell tool, and passes one that has a script, a file or a pipe fed to it, and text that names Python (B66)"
 
+  # The records (T372): records.sh approve in the forms the guard can read, a records.sh command
+  # with a $, a backtick or a glob, a command that names the approvals' state, and the git commands that commit without the
+  # pre-commit hook where git is the command being run; and messages, titles and searches that only name them pass.
+  git_fail=""
+  for cmd in \
+      'bash tools/records.sh approve S1 --hook --word ok --by prompt' \
+      'bash tools/records.sh approve S1' \
+      'sh ./tools/records.sh approve S2' \
+      'env FOO=1 bash tools/records.sh approve S3 --hook --word ja --by dialog' \
+      'bash "tools/records.sh" "approve" S1' \
+      "bash tools/records.sh 'app'rove S1" \
+      'cd tools && bash records.sh approve S1' \
+      './tools/records.sh approve S1 --hook --word ok --by prompt' \
+      'BASH TOOLS/RECORDS.SH APPROVE S1' \
+      'bash -c "bash tools/records.sh approve S1 --hook --word ok --by prompt"' \
+      "bash tools/records.sh \$'approve' S1 --hook --word ok --by prompt" \
+      'a=approve; bash tools/records.sh $a S1 --hook --word ok --by prompt' \
+      'bash tools/records.sh $(echo approve) S1 --hook --word ok --by prompt' \
+      'bash tools/records.sh `echo approve` S1' \
+      'bash tools/records.sh appro? S1' \
+      'bash tools/records.sh [a]pprove S1' \
+      'echo approve S1 --hook --word ok --by prompt | xargs bash tools/records.sh' \
+      'bash tools/records.sh' \
+      'bash tools/records.sh frobnicate S1' \
+      'timeout -s KILL 60 bash tools/records.sh approve S1 --hook --word ok --by prompt' \
+      'echo S1 | xargs -I {} bash tools/records.sh approve {} --hook --word ok --by prompt' \
+      'nice bash tools/records.sh approve S1 --hook --word ok --by prompt' \
+      'zsh tools/records.sh approve S1 --hook --word ok --by prompt' \
+      'cat .satt/state/./records/S1.txt' \
+      'cp x ".satt/state/records/S1.approval"' \
+      'cat .satt//state/.//records/S1.txt' \
+      'cat .satt/state/records/S1.txt' \
+      'ls .satt/state/records' \
+      'rm -rf ./.satt/state/records/' \
+      'printf "hash=x\n" > .satt/state/records/S1.approval' \
+      'cat .satt\state\records\S1.meta' \
+      'cat ".satt/state/"records/S1.txt' \
+      'cat .satt/state/rec*/S1.txt' \
+      'cat .satt/*/records/S1.txt' \
+      'git cherry-pick abc123' \
+      'git revert HEAD' \
+      'git rebase main' \
+      'git am < fix.patch' \
+      'git -C work/app revert HEAD' \
+      'git -c core.quotepath=false rebase origin/main' \
+      'git --no-pager cherry-pick -x abc123' \
+      'git "rebase" --continue' \
+      'env GIT_TRACE=0 git revert HEAD' \
+      'timeout 60 git rebase main' \
+      '/usr/bin/git am p.mbox' \
+      'cd x && git am -3 p.mbox' \
+      'if git fetch; then git cherry-pick abc123; fi' \
+      'if git rebase main; then echo done; fi' \
+      'if false; then x; else git am p.mbox; fi' \
+      'if false; then x; elif git revert HEAD; then y; fi' \
+      'for c in a b; do git cherry-pick $c; done' \
+      'while git rebase --continue; do x; done' \
+      'until git rebase --continue; do x; done' \
+      '! git revert HEAD' \
+      'nice -n 5 git rebase main' \
+      'echo main | xargs git rebase'; do
+    guard 2 "$cmd" Bash 'record'
+    guard 2 "$cmd" PowerShell
+  done
+  # Backslashes: an escape in Bash (ap\prove is approve, tools\records.sh is toolsrecords.sh), a separator in PowerShell.
+  guard 2 'bash tools/rec*.sh approve S1 --hook --word ok --by prompt' Bash 'glob'
+  guard 2 'bash tools/rec*.sh approve S1 --hook --word ok --by prompt' PowerShell
+  guard 2 "bash <<'EOF'${nl}bash tools/records.sh approve S1 --hook --word ok --by prompt${nl}EOF" Bash 'records.sh runs only'
+  guard 0 "cat > notes.md <<'EOF'${nl}bash tools/records.sh approve S1 is refused${nl}EOF"
+  guard 2 "bash <<'E'${nl}bash tools/rec*.sh approve S1 --hook --word ok --by prompt${nl}E" Bash 'path of a script under tools/'
+  guard 0 "cat > notes.md <<'E'${nl}bash tools/rec*.sh approve S1 is refused${nl}E"
+  guard 2 'bash tools/records.sh ap\prove S1'
+  guard 2 'bash tools\records.sh approve S1'
+  guard 2 'bash tools\records.sh approve S1' PowerShell
+  # A path under tools/ the guard can't read can name records.sh, behind a wrapper, as the command itself or with a
+  # brace; and +n turns a syntax check back into a run.
+  for cmd in \
+      'timeout 60 bash tools/rec*.sh approve S1 --hook --word ok --by prompt' \
+      'timeout -s KILL 60 bash tools/rec*.sh approve S1 --hook --word ok --by prompt' \
+      'nice -n 5 bash tools/rec*.sh approve S1 --hook --word ok --by prompt' \
+      'echo S1 | xargs -n 1 bash tools/rec*.sh approve' \
+      './tools/rec*.sh approve S1 --hook --word ok --by prompt' \
+      'env A=/x/y ./tools/rec?rds.sh approve S1 --hook --word ok --by prompt' \
+      'bash tools/record{s..s}.sh approve S1 --hook --word ok --by prompt' \
+      'tools/{records,x}.sh approve S1 --hook --word ok --by prompt' \
+      'if bash TOOLS/rec*.sh approve S1; then echo done; fi' \
+      'bash -n +n tools/rec*.sh approve S1 --hook --word ok --by prompt'; do
+    guard 2 "$cmd" Bash 'path of a script under tools/'
+  done
+  guard 2 'bash -n +n tools/records.sh approve S1 --hook --word ok --by prompt' Bash 'records.sh runs only'
+  for cmd in \
+      'bash -n tools/*.sh' \
+      'timeout 60 bash -n tools/*.sh' \
+      'ls tools/*.sh | xargs -n 1 bash -n' \
+      'ls tools/*.sh' \
+      'timeout 60 bash tools/check.sh' \
+      'nice -n 5 ./tools/check.sh' \
+      'xargs -n 1 grep -l approve tools/*.sh' \
+      'wc -l tools/{check,records}.sh' \
+      'chmod +x tools/*.sh' \
+      'git add --chmod=+x -- tools/*.sh .githooks/pre-commit .githooks/commit-msg' \
+      'for f in tools/*.sh; do bash -n "$f"; done'; do
+    guard 0 "$cmd"
+    guard 0 "$cmd" PowerShell
+  done
+  for cmd in \
+      'bash tools/records.sh summary .satt/state/summary.txt' \
+      'bash tools/records.sh status' \
+      'bash tools/records.sh check --worktree' \
+      'bash tools/records.sh trailer' \
+      'git commit -q -m "docs: approve the plan"' \
+      'git log --grep revert' \
+      'git pull --rebase origin main' \
+      'git status' \
+      'cat .satt/state/summary.txt' \
+      'git commit -m "records.sh approve is refused now"' \
+      'git commit -m "approve plan --hook"' \
+      'gh pr create --title "Undo it with git revert"' \
+      'grep -rn "git rebase" docs' \
+      'echo git rebase is done by hand' \
+      'git log --oneline -- tools/records.sh' \
+      "grep -nE 'S[0-9]+' tools/records.sh" \
+      "grep -n 'withdraw\$' tools/records.sh" \
+      "git log -S'\$x' -- tools/records.sh" \
+      'git commit -m "fix: keep .satt/state/records out of reach"' \
+      'grep -rn ".satt/state/records" .' \
+      'bash tools/records.sh word ok' \
+      'bash tools/records.sh open product/prd.md' \
+      'bash tools/records.sh report HEAD~3' \
+      'bash -n tools/records.sh' \
+      'echo approve'; do
+    guard 0 "$cmd"
+    guard 0 "$cmd" PowerShell
+  done
+  guard_run
+  guard_report "$git_fail" "the guard hook lets records.sh approve, a command naming the approvals' state, or git cherry-pick, revert, rebase or am through, or blocks an ordinary records.sh or git command (T372)" "the guard hook blocks records.sh approve in the forms it can read, a records.sh command with a \$, a backtick or a glob, a command naming .satt/state/records, and git cherry-pick, revert, rebase and am where git is the command being run, in the Bash and the PowerShell tool, and passes the other records.sh and git commands and the messages, titles and searches that name them (T372)"
+
   # The PowerShell tool (B24) has its own name. The guard runs for it only when the hook's matcher names it,
   # and a Bash(...) deny or ask rule stops the same command in PowerShell only through its PowerShell(...)
   # twin, in the same list. The allow list names no PowerShell command, so nothing PowerShell runs is allowed
@@ -3849,6 +4263,341 @@ fi
 # --- guard-protected hook -------------------------------------------------------------------------
 
 
+# --- .git and the command guard ------------------------------------------------------------------
+echo "command guard, .git"
+# Each case runs in its own folder, since the guard reads a path from the folder the command is in.
+_gd="$work/gitdir"; _gd_n=0
+mkdir -p "$_gd/sub" && (cd "$_gd" && git init -q -b main && git_q commit -q --allow-empty -m one && git branch topic) >/dev/null 2>&1
+git -C "$_gd" worktree add -q "$_gd-topic" topic >/dev/null 2>&1
+gitdir_case() { # gitdir_case <expected exit> <folder> <command> [tool]
+  _gd_n=$((_gd_n + 1))
+  json_str "$3"
+  ( cd "$2" && printf '{"tool_name":"%s","tool_input":{"command":"%s"}}' "${4:-Bash}" "$JSON_STR" \
+      | bash "$src/framework/.claude/hooks/guard-commands.sh" >/dev/null 2>"$work/gitdir-err-$_gd_n"; rc=$?
+    if [ "$rc" -ne "$1" ]; then printf 'exit %s, expected %s: %s\n' "$rc" "$1" "$3" > "$work/gitdir-bad-$_gd_n"
+    elif [ "$rc" -eq 2 ] && ! grep -qE '\.git holds|more command substitutions|approvals. state in \.satt|can bring in approvals' "$work/gitdir-err-$_gd_n"; then
+      printf 'blocked by another rule: %s\n' "$3" > "$work/gitdir-bad-$_gd_n"
+    fi ) &
+  [ $((_gd_n % 6)) -ne 0 ] || wait
+}
+# .git holds the commit hooks and git's settings: no command writes there but git's own and tools/setup-clone.sh.
+for c in 'cp x .git/hooks/pre-commit' 'echo x > .git/config' 'echo x>>./.git/hooks/pre-push' 'rm .git/hooks/pre-commit' 'rm -rf .git' 'mv .git/hooks old' 'mv x .git/hooks/pre-commit' 'chmod -x .git/hooks/pre-commit' \
+  "sed -i 's/a/b/' .git/config" "sed -i -e 's/a/b/' .git/config" "perl -pi -e 's/a/b/' .git/config" 'cat x | tee .git/hooks/pre-commit' 'cd .git && cp ../x hooks/pre-commit' 'cp x sub/../.git/config' \
+  'cp x "../gitdir-topic/.git"' 'cp x .GIT./config' 'cp x GIT~1/config' 'ln -s .git/hooks h' 'ln -sf ../../x .git/hooks/pre-commit' 'cp x .g*/config' 'cp x .g"it"/config' 'cp x "$PWD/.git/config"' 'find .git -name "pre-*" -delete' \
+  "find . -path './.git/hooks/*' -delete" 'git log -1 > .git/config' 'bash -c "cp x .git/hooks/pre-commit"' 'dd if=x of=.git/config' 'curl -o .git/hooks/pre-commit https://example.com' 'tar -xf a.tar -C .git/hooks' \
+  'touch .git/info/../config'; do gitdir_case 2 "$_gd" "$c"; done
+wait
+mkdir -p "$_gd/.git/hooks"; gitdir_case 2 "$_gd/.git/hooks" 'rm -f pre-commit'
+for c in 'cat .git/config' 'cp .git/hooks/pre-commit src/' 'ls .git/hooks' 'grep -rn x .git/config > src/out' 'git status' 'git fetch origin topic' 'git worktree add ../w topic' 'git init sub/new' 'git commit -m "docs: rm .git/hooks/pre-commit > x"' \
+  'bash tools/setup-clone.sh' 'rm .gitignore' 'cp x .github/workflows/a.yml' 'echo x > .gitattributes' 'rm -r .githooks/old' 'cp x sub/repo.git' "find . -path ./.git -prune -o -name '*.tmp' -delete" "find . -name '*.tmp' -not -path './.git/*' -delete" \
+  "sed -i 's/.git/x/' src/a" 'rsync -a src/ ../copy --exclude .git' 'echo /work/ >> .git/info/exclude'; do gitdir_case 0 "$_gd" "$c"; done
+for c in 'Copy-Item x .git\hooks\pre-commit' 'Set-Content -Path .git/config -Value y' 'Remove-Item .GIT/hooks/pre-commit' "'x' > .git\\config"; do gitdir_case 2 "$_gd" "$c" PowerShell; done
+# A command inside a substitution writes as it does alone, so the rule reads it too: $( ), backticks, <( ), nested and in
+# double quotes, in an assignment and after a cd. A read in one passes, and so does a message or single-quoted text that
+# only names a write.
+for c in 'echo $(cp x .git/config)' 'x=$(rm .git/hooks/pre-commit)' 'echo `rm .git/hooks/pre-commit`' 'cat <(rm .git/config)' 'echo "a $(cp x .git/config) b"' \
+  'echo $(echo $(rm .git/config))' 'echo $(echo "$(rm .git/config)")' 'echo $(echo `touch .git/x`)' 'echo $(echo a > .git/config)' \
+  'cd .git && echo $(rm config)' 'cd .git && x=$(touch new)' 'echo $(cd .git && touch new)' "echo \$(bash -c 'rm .git/config')" 'timeout 60 echo $(mv .git/a b)' \
+  $'cat <<EOF\n$(rm .git/config)\nEOF' 'git status && echo $(rm .git/config)'; do gitdir_case 2 "$_gd" "$c"; done
+for c in 'echo $(cat .git/config)' 'x=$(ls .git)' 'echo $(git rev-parse HEAD)' "echo '\$(rm .git/config)'" 'echo \$(rm .git/config)' 'echo ok # $(rm .git/config)' \
+  'git commit -m "docs: rm .git/x in a substitution is blocked"' $'git commit -m "$(cat <<\'EOF\'\nfix: `rm .git/x` and $(cp x .git/config)\nEOF\n)"' \
+  $'cat > notes.md <<\'EOF\'\necho $(rm .git/config)\nEOF' 'cp "$(cat .git/HEAD)" out.txt' 'cd .git && cd .. && echo $(rm src/a)'; do gitdir_case 0 "$_gd" "$c"; done
+for c in 'Write-Output $(Remove-Item .git/config)' 'Write-Output (Remove-Item .git/config)' '$x = @(Remove-Item .git/config)' 'Write-Output "a $(Set-Content .git/config x)"'; do gitdir_case 2 "$_gd" "$c" PowerShell; done
+for c in 'Write-Output (Get-Content .git/config)' "Write-Host ('del .git/x')" 'if (Test-Path .git/x) { Write-Output yes }'; do gitdir_case 0 "$_gd" "$c" PowerShell; done
+wait
+# The approvals' state, where the command names it from inside .satt, and a folder that lands over .satt or .satt/state.
+mkdir -p "$_gd/.satt/state/records" "$_gd/forged/records" "$_gd/forged/state/records"; : > "$_gd/x"
+for c in 'cd .satt/state && cp ../../x records/S1.approval' 'cd .satt/state && echo x > records/S1.approval' 'cd .satt && cp ../x state/records/S1.approval' 'cd .satt/state && rm -rf records' \
+  'cd .satt/state && mv ../../forged/records .' 'cp -r forged/records .satt/state/' 'cp -r forged/records .satt/state' 'cp -R forged/. .satt/state' 'cp -a forged/state .satt' 'cp -r forged/* .satt/state/' \
+  'mv forged/records .satt/state/' 'mv forged/state .satt/' 'mv -t .satt/state forged/records' 'cp -rt .satt/state forged/records' 'ln -s ../../forged/records .satt/state/' 'rsync -a forged/ .satt/state/' \
+  'tar -xf a.tar -C .satt/state' 'tar -xf a.tar -C.satt' 'unzip a.zip -d .satt/state' 'cp -r forged/records "$PWD/.satt/state/"' 'cp -r forged/records .SATT/state/' 'cp -r forged/records .sa*/state/' \
+  'cp -r forged/records ../gitdir-topic/.satt/state/' 'cd .satt/state && x=$(cp ../../x records/S1.approval)' \
+  "cd .satt/state && bash -c 'cp ../../x records/S1.approval'" $'bash <<\'E\'\ncd .satt/state\ncp ../../x records/S1.approval\nE' $'bash <<\'E\'\nbash -c \'cp x .satt/state/records/S1.approval\'\nE' \
+  $'bash <<\'E\'\necho $(cd .satt/state && cp ../../x records/S1.approval)\nE' 'cp x .sa*/*/records/' 'cp x .*/state/records/S1.approval'; do gitdir_case 2 "$_gd" "$c"; done
+for c in 'Copy-Item -Recurse forged\records .satt\state' 'cd .satt\state; Copy-Item ..\..\x records\S1.approval' 'cd .satt/state; Copy-Item x records\S1.approval' 'cd .satt/state; Copy-Item ../../x .\records\S1.approval' 'Move-Item forged/records -Destination .satt/state'; do gitdir_case 2 "$_gd" "$c" PowerShell; done
+gitdir_case 2 "$_gd/.satt/state" 'cp ../../x records/S1.approval'
+gitdir_case 2 "$_gd/.satt/state" 'Copy-Item ..\..\x records\S1.approval' PowerShell
+for c in 'cp x .satt/state/summary.txt' 'cp x .satt/state/' 'mv x .satt/state/' 'cd .satt/state && cp ../../x summary.txt' 'echo x > .satt/state/summary.txt' 'mkdir -p .satt/state/build' 'cat .satt/state/check.log' \
+  'cp -r .satt/reference out' 'cp -r forged .satt/state/build' 'rm -rf .satt/state/build' 'cp -r forged/records out/' 'cp x records/S1.approval' 'git commit -m "docs: cp -r forged/records .satt/state/ is refused"' \
+  "sed -i 's/.satt/x/' x" 'rm build/*/*/*' 'rm -rf build/*/*' "bash -c 'rm build/*/*/*'"; do gitdir_case 0 "$_gd" "$c"; done
+gitdir_case 0 "$_gd" 'Copy-Item x .satt\state\summary.txt' PowerShell; gitdir_case 0 "$_gd" 'Copy-Item x src\records\a.txt' PowerShell
+wait
+_gd_bad="$(cat "$work"/gitdir-bad-* 2>/dev/null)"
+[ -z "$_gd_bad" ] && ok "the command guard keeps commands that write out of .git and the approvals' state, and passes reads, git's own commands and text that names it ($_gd_n cases)" \
+  || bad "the command guard keeps commands that write out of .git and the approvals' state, and passes reads, git's own commands and text that names it" "$_gd_bad"
+
+# --- what the command guard asks first, and director/ ---------------------------------------------
+echo "command guard, asks and director/"
+# A push to main, a tag, a release, a deploy to production and a change of git's settings answer "ask"; reading them and
+# pushing another branch pass. A command that writes, moves or deletes in director/ is blocked, by that rule. The
+# repository is on main, with a topic branch and a tag; each case runs in its own folder.
+_ak="$work/asks"; _ak_n=0
+mkdir -p "$_ak/sub" && (cd "$_ak" && git init -q -b main && git_q commit -q --allow-empty -m one && git branch topic && git tag v1) >/dev/null 2>&1
+git -C "$_ak" worktree add -q "$_ak-topic" topic >/dev/null 2>&1
+asks_of() { # asks_of <folder> <command> [tool]: prints ask, pass, director (blocked by that rule) or the exit code
+  local o rc err="$work/asks-err-$_ak_n"
+  json_str "$2"
+  o="$(cd "$1" && printf '{"tool_name":"%s","tool_input":{"command":"%s"}}' "${3:-Bash}" "$JSON_STR" \
+    | CLAUDE_PROJECT_DIR="${ASKS_ROOT:-$_ak}" bash "$src/framework/.claude/hooks/guard-commands.sh" 2>"$err")"; rc=$?
+  if [ "$rc" -eq 2 ] && grep -q "director/ is the director's own workspace" "$err"; then echo director
+  elif [ "$rc" -ne 0 ]; then echo "exit $rc"; elif [[ $o == *'"permissionDecision":"ask"'* ]]; then echo ask; elif [[ $o == *'"permissionDecision":"allow"'* ]]; then echo allow; else echo pass; fi
+}
+asks_case() { # asks_case <ask|pass|director|exit 2|block> <folder> <command> [tool] (block: refused by any rule)
+  _ak_n=$((_ak_n + 1))
+  ( out="$(asks_of "$2" "$3" "${4:-Bash}")"; [ "$out" = "$1" ] || [[ $1 == block && ( $out == director || $out == 'exit 2' ) ]] || printf '%s, expected %s: (%s) %s\n' "$out" "$1" "${4:-Bash}" "$3" > "$work/asks-bad-$_ak_n" ) &
+  [ $((_ak_n % 6)) -ne 0 ] || wait
+}
+for c in 'git push origin main' 'git push origin HEAD:main' 'git push origin topic:refs/heads/main' 'git push' 'git push origin' 'git push -u origin HEAD' \
+  'git push --all' 'git push --tags' 'git push origin v1' 'git push origin tag v1' 'git push origin refs/tags/v1' 'git push origin main 2>&1 | tail -2' \
+  'git status && git push origin main' 'GIT_TRACE=1 git push origin master' 'if true; then git push origin main; fi' 'bash -c "git push origin main"' \
+  'cd sub && git push' 'git switch main && git push' 'cd ../nowhere && git push' \
+  'git tag v2' 'git tag -a v2 -m x' 'git tag -d v1' 'git tag -f v1' 'git -C . tag v2' \
+  'gh release create v2' 'gh release delete v1 --yes' 'gh -R a/b release edit v1' 'gh.exe release create v2' 'gh api -X POST repos/a/b/releases' 'gh api repos/a/b/git/refs -f ref=refs/tags/v2' \
+  'git config user.name x' 'git config --global user.name x' 'git config --unset user.name' 'git config set user.name x' 'git config --add a.b c'; do asks_case ask "$_ak" "$c"; done
+for c in 'git push origin topic' 'git push -u origin topic' 'git push origin HEAD:topic' 'git push --dry-run origin main' 'git switch -c new && git push -u origin HEAD' 'git status' \
+  'git tag' 'git tag -l' 'git tag --list "v*"' 'git tag -n' 'git tag --contains HEAD' 'gh release view v1' 'gh release list' 'gh api repos/a/b/releases' 'gh pr list' \
+  'git config user.name' 'git config --get user.name' 'git config --global --get user.name' 'git config -l' 'git config --list --show-origin' 'git config get user.name' 'git config user.name 2>/dev/null' \
+  'git commit -m "git push origin main, then git tag v2"' 'echo git push origin main' 'grep -rn "git tag" .'; do asks_case pass "$_ak" "$c"; done
+asks_case pass "$_ak-topic" 'git push'
+asks_case pass "$_ak" 'cd ../asks-topic && git push'
+asks_case pass "$_ak" 'git -C ../asks-topic push'
+asks_case ask "$_ak-topic" 'git -C ../asks push'
+asks_case ask "$_ak" 'git push origin main' PowerShell
+asks_case ask "$_ak" 'git tag v2' PowerShell
+asks_case pass "$_ak" 'git push origin topic' PowerShell
+# An ask from one reading of a command is kept when another reading (bash -c, $(...)) asks nothing more, and a block wins.
+for c in 'git push origin main; bash -c "echo hi"' 'git tag v2 && echo $(date)' 'gh release create v2 --notes "$(cat n.md)"'; do asks_case ask "$_ak" "$c"; done
+asks_case pass "$_ak" 'git status; bash -c "echo hi"'
+for c in 'git push --force origin main' 'git push origin main; bash -c "git reset --hard"' 'git tag v2 && git reset --hard'; do asks_case 'exit 2' "$_ak" "$c"; done
+asks_case director "$_ak" 'git config user.name x && rm -rf director'
+wait
+# A deploy that plainly says production asks by that name (release.md hands it to the director).
+for c in 'azd deploy -e prod' 'azd up --environment production' 'azd provision -e app-prod' 'AZURE_ENV_NAME=prod azd up' 'azd env select prod && azd deploy' \
+  'az deployment group create -g rg-app-prod -f infra/main.bicep' 'az deployment group create --resource-group rg --template-file infra/main.bicep --parameters infra/env/prod.bicepparam' \
+  'cd sub && az deployment sub create -l westeurope -p env/prod.bicepparam' 'az functionapp deployment source config-zip -g rg-prod -n app --src a.zip' 'az webapp deploy -g rg-prod -n app --src-path a.zip' \
+  'func azure functionapp publish app-prod' 'gh workflow run deploy.yml -f environment=prod' 'bash -c "azd deploy -e prod"' 'timeout 200 az.cmd deployment group create -p prod.bicepparam'; do asks_case ask "$_ak" "$c"; done
+for c in 'azd deploy -e prod' 'az deployment group create -g rg-app-prod -f infra/main.bicep' 'New-AzResourceGroupDeployment -ResourceGroupName rg-app-prod -TemplateFile infra/main.bicep'; do asks_case ask "$_ak" "$c" PowerShell; done
+for c in 'az group show -n rg-app-prod' 'gh workflow run deploy.yml -f environment=dev' 'gh workflow view deploy-prod.yml' \
+  'echo azd deploy -e prod' 'git commit -m "docs: azd deploy -e prod"'; do asks_case pass "$_ak" "$c"; done
+wait
+# The commands that were a prompt of settings.json: every use of these az groups, of azd and of func azure, their reads
+# included, and git restore, git checkout -- and git -c. A blocked one stays blocked, and the rest of az and git passes.
+for c in 'az deployment group create -g rg-app-dev -p infra/env/dev.bicepparam' 'az deployment group what-if -g rg-app-prod -p infra/env/prod.bicepparam' 'az deployment group list -g rg' \
+  'az functionapp list' 'az functionapp config appsettings set -g rg -n app --settings A=b' 'az ad app create --display-name x' 'az role assignment create --assignee x --role y' 'az role --help' 'az keyvault list' 'az keyvault set-policy -n kv' \
+  'az cosmosdb show -n x -g rg' 'az servicebus queue list' 'az storage blob list -c x' 'az --only-show-errors storage account list' 'az -o json role assignment list' 'AZ.CMD Role assignment list' '/usr/bin/az ad signed-in-user show' \
+  'azd up' 'azd deploy' 'azd deploy -e dev' 'azd env list' 'azd env get-values -e prod' 'azd provision --preview' 'azd --help' 'azd.exe version' 'func azure functionapp publish app-dev' 'func azure functionapp list-functions app' \
+  'git status && azd up' 'timeout 200 az role assignment list' 'bash -c "az storage account list"' 'x=$(az ad signed-in-user show)' 'x=$(func azure functionapp publish app-prod)' 'az account show && az role assignment list' $'cd infra\naz deployment sub list' \
+  'git restore src/a.txt' 'git restore --staged src/a.txt' 'git restore --help' 'git checkout -- src/a.txt' 'git checkout -q -- src/a.txt' 'git -c core.quotePath=false status' 'git -C sub -c color.ui=never log' 'git status; git restore src/a.txt'; do asks_case ask "$_ak" "$c"; done
+for c in 'az role assignment list' 'azd up' 'func azure functionapp publish app-dev' 'git restore a' 'git checkout -- a' 'git -c color.ui=never status'; do asks_case ask "$_ak" "$c" PowerShell; done
+for c in 'az account show' 'az login' 'az group list' 'az bicep build -f infra/main.bicep' 'az group create -n role -l westeurope' 'az monitor metrics list --resource storage' 'azd' 'func start' 'func new --name azure' 'git checkout topic' 'git checkout HEAD -- src/a.txt' \
+  'git checkout -b x' 'git -C sub status' 'git log --oneline -- restore' 'git commit -m "azd up, az role and git restore"' 'grep -rn "azd up" docs' 'echo az storage' 'bicep build infra/main.bicep' 'ls azd' 'cat az/role.md'; do asks_case pass "$_ak" "$c"; done
+for c in 'azd down' 'az storage account delete -n x' 'az keyvault secret show -n s --vault-name v' 'az ad sp credential reset --id 1' 'az deployment group create -g rg -f m.bicep --mode Complete' 'git -c core.hooksPath=/dev/null commit -m x'; do asks_case 'exit 2' "$_ak" "$c"; done
+wait
+# [deploy] dev-apps: code for a dev function app it names in the last commit goes without a question, in the forms the guard reads
+# whole. The setting is read as the records gate reads it, and names that aren't dev's never count.
+_dv="$work/dev-deploy"; mkdir -p "$_dv/tools" "$_dv/src"; (cd "$_dv" && git init -q -b main && git config core.autocrlf false) >/dev/null 2>&1
+dv_cfg() { printf "$1" > "$_dv/tools/check.cfg"; (cd "$_dv" && git add -A && git_q commit -qm "$2") >/dev/null 2>&1; }
+dv() { ASKS_ROOT="$_dv" asks_case "$1" "$_dv" "$2" "${3:-Bash}"; }
+_dv_pub='func azure functionapp publish func-orders-dev'
+dv ask "$_dv_pub"; wait   # no commit yet
+dv_cfg '[deploy]\ndev-apps =\n' empty; dv ask "$_dv_pub"; wait
+printf '[deploy]\ndev-apps = func-orders-dev\n' > "$_dv/tools/check.cfg"; dv ask "$_dv_pub"; wait   # the working copy
+git -C "$_dv" add -A; dv ask "$_dv_pub"; wait   # nor staged
+dv_cfg '; dev-apps = func-note-dev\n[records]\ndev-apps = func-records-dev\n[deploy] ; mine\ndev-apps = Func-Orders-Dev, dev-pay  func-product-dev, func-dev-test, func-orders-prod, func-orders, func-staging-dev, func-orders-developer ; func-cut-dev\n' settings
+printf '[deploy]\ndev-apps =\n' > "$_dv/tools/check.cfg"   # what the working copy says changes nothing
+for c in "$_dv_pub" 'func azure functionapp publish FUNC-ORDERS-DEV --build remote' "$_dv_pub --typescript --no-build" 'cd src && func azure functionapp publish dev-pay --dotnet-isolated' \
+  'func azure functionapp publish func-product-dev' 'az functionapp deployment source config-zip -g rg-orders-dev -n func-orders-dev --src out/a.zip' \
+  'az functionapp deployment source config-zip --resource-group rg --name func-orders-dev --src C:/x/a.zip --build-remote true --timeout 600' 'az functionapp deploy -g rg -n dev-pay --src-path a.zip --type zip -o none'; do dv allow "$c"; done
+dv allow "$_dv_pub" PowerShell
+for c in 'func azure functionapp publish func-dev-test' 'func azure functionapp publish func-orders-prod' 'func azure functionapp publish func-orders' 'func azure functionapp publish func-staging-dev' 'func azure functionapp publish func-orders-developer' \
+  'func azure functionapp publish func-cut-dev' 'func azure functionapp publish func-note-dev' 'func azure functionapp publish func-records-dev' 'func azure functionapp publish func-other-dev' 'func azure functionapp publish' \
+  "$_dv_pub --slot production" "$_dv_pub --slot dev" "$_dv_pub --subscription x" "$_dv_pub --publish-local-settings" "$_dv_pub -i -y" "$_dv_pub --show-keys" "$_dv_pub func-orders-prod" "$_dv_pub --build" \
+  "$_dv_pub; func azure functionapp publish func-orders-prod" "$_dv_pub && func azure functionapp publish func-other-dev" "$_dv_pub | tee log" "$_dv_pub > log" "$_dv_pub &" "cd src; $_dv_pub" "cd - && $_dv_pub" "cd src && cd .. && $_dv_pub" \
+  "echo x && $_dv_pub" "AZURE_CONFIG_DIR=x $_dv_pub" "timeout 200 $_dv_pub" "./$_dv_pub" 'func.cmd azure functionapp publish func-orders-dev' "bash -c \"$_dv_pub\"" "git status; bash -c '$_dv_pub'" "echo \$($_dv_pub)" "x=\`$_dv_pub\`" 'func azure functionapp publish "func-orders-dev"' 'func azure functionapp publish $APP' \
+  'func azure functionapp publish $(echo func-orders-dev)' 'func azure functionapp publish func-orders-de\v' 'func azure functionapp publish func-orders-*' $'func azure functionapp publish func-orders-dev\nfunc azure functionapp publish func-orders-prod' $'func azure functionapp publish func-orders-dev \\\n--slot x' \
+  'func azure functionapp fetch-app-settings func-orders-dev' 'func azure functionapp logstream func-orders-dev' \
+  'az functionapp deploy -g rg -n func-orders-prod --src-path a.zip' 'az functionapp deploy -g rg-orders-prod -n func-orders-dev --src-path a.zip' 'az functionapp deploy -g rg-orders-test -n func-orders-dev --src-path a.zip' 'az functionapp deploy -g rg -n func-orders-dev --src-url https://x/a.zip' \
+  'az functionapp deploy -g rg -n func-orders-dev -n func-orders --src-path a.zip' 'az functionapp deploy -g rg -n func-orders-dev --src-path a.zip --slot x' 'az functionapp deploy -g rg -n func-orders-dev --src-path a.zip --subscription x' 'az functionapp deploy -g rg -n func-orders-dev --src-path a.zip --ids /x' \
+  'az functionapp deploy -n func-orders-dev --src-path a.zip' 'az functionapp deploy -g rg -n func-orders-dev --src-path a.zip --type startup' 'az functionapp deploy -g rg -n func-orders-dev --src-path' 'az functionapp deploy -g rg --name=func-orders-dev --src-path a.zip' \
+  'az functionapp deployment source config-zip -g rg -n func-orders-dev --src https://x/a.zip' 'az functionapp deployment source config -g rg -n func-orders-dev --src a.zip' 'az functionapp deployment slot swap -g rg -n func-orders-dev --slot x' \
+  'az functionapp config appsettings set -g rg -n func-orders-dev --settings A=b' 'az functionapp stop -g rg -n func-orders-dev' 'az deployment group create -g rg-orders-dev -f infra/main.bicep' 'az deployment group what-if -g rg-orders-dev -f infra/main.bicep' 'azd deploy -e dev' 'azd up -e func-orders-dev'; do dv ask "$c"; done
+# B101: the exception holds for no deploy that is piped into a shell, or in a group, a function, a case or a wrapper.
+for c in "echo '$_dv_pub' | bash" "printf '%s\n' '$_dv_pub' | sh -s" "bash <<< '$_dv_pub'" "{ echo '$_dv_pub'; } | bash" "{ $_dv_pub; }" "($_dv_pub)" "f() { $_dv_pub; }; f" "case x in x) $_dv_pub;; esac" \
+  "sudo -u x $_dv_pub" "sudo $_dv_pub" "env -u FOO $_dv_pub" "nice -n 5 $_dv_pub" "echo 'az functionapp deploy -g rg -n func-orders-dev --src-path a.zip' | bash"; do dv ask "$c"; done
+dv ask "'$_dv_pub' | bash" PowerShell; dv ask "(cd src); $_dv_pub" PowerShell
+dv ask 'azd deploy -e dev' PowerShell
+dv 'exit 2' "git reset --hard && $_dv_pub"
+wait
+# Neither a replaced object nor a text conversion stands in for what was committed.
+_dv_new="$(printf '[deploy]\ndev-apps = func-late-dev\n' | git -C "$_dv" hash-object -w --stdin)"
+git -C "$_dv" replace "$(git -C "$_dv" rev-parse HEAD:tools/check.cfg)" "$_dv_new" >/dev/null 2>&1
+dv ask 'func azure functionapp publish func-late-dev'; dv allow "$_dv_pub"
+wait
+# director/
+mkdir -p "$_ak/director/art" "$_ak/director/ui" "$_ak/src"; : > "$_ak/director/notes.md"
+for c in 'rm -rf director/art' 'rm director/notes.md' 'rm director/ui/a.excalidraw' 'cp x director/ui/' 'cd director/ui && rm a' 'rm -rf ./director' 'rm -rf dir*' 'rm -rf ./*' 'rm -rf .' 'cd director && rm notes.md' 'cd src && rm -rf ../director' \
+  'mv director/notes.md src/' 'mv src director/' 'cp src/a director/' 'cp -t director src/a' 'echo x > director/notes.md' 'echo x >> ./director/notes.md' 'echo x>director/notes.md' 'cat src/a | tee director/b' \
+  'touch director/new' 'mkdir -p director/new' "sed -i 's/a/b/' director/notes.md" 'dd if=a of=director/b' 'find director -name "*.md" -delete' 'curl -o director/x https://example.com' \
+  'git mv director/notes.md src/' 'git checkout -- director/notes.md' 'git rm director/notes.md' 'git restore director/notes.md' 'sudo rm -r director' 'env rm director/notes.md' 'ls src | xargs rm director/notes.md' 'bash -c "rm -rf director/art"' \
+  "rm -rf \"$_ak/director/art\"" 'git status && rm -rf director' $'bash <<\'EOF\'\nrm -rf director/art\nEOF' $'bash <<EOF\nrm -rf director\nEOF'; do asks_case director "$_ak" "$c"; done
+for c in 'ls director' 'cat director/notes.md' 'cp director/art/logo.png src/' 'cp -r director/art src' 'cp director/art/*.png src/' 'grep -rn x director > src/out.txt' "sed -n 1,5p director/notes.md" 'rm src/a' 'rm -rf src' 'rm -f *.tmp' 'mv src/a .' 'cd src && rm -rf *' \
+  'echo "rm -rf director"' 'git commit -m "docs: what director/ is for > see it"' 'git add director' 'git diff director' 'rm -rf node_modules/director' 'mkdir -p src/director' 'find . -name "*.tmp" -delete' 'cat director/notes.md 2>/dev/null' 'rm -rf bin obj'; do asks_case pass "$_ak" "$c"; done
+for c in 'Remove-Item -Recurse -Force director\art' 'Set-Content -Path director/x.md -Value y' 'Move-Item director/notes.md src' 'Copy-Item src/a -Destination director' '"x" | Out-File director/x.md' 'ri director/notes.md' $'@\'\nx\n\'@ | Set-Content director/x.md'; do asks_case director "$_ak" "$c" PowerShell; done
+for c in 'Get-Content director/notes.md' 'Copy-Item director/art/a.png src' 'Get-ChildItem director' $'@\'\nrm director/notes.md\n\'@ | Set-Content src/x.md'; do asks_case pass "$_ak" "$c" PowerShell; done
+wait
+# A command inside a substitution writes as it does alone: $( ), backticks, <( ), nested, in double quotes, in an assignment,
+# after a cd and in an unquoted heredoc. A read in one passes, and so does a message or single-quoted text.
+for c in 'echo $(rm director/notes.md)' 'x=$(rm director/notes.md)' 'echo `rm director/notes.md`' 'cat <(rm director/notes.md)' 'echo "a $(rm director/notes.md) b"' \
+  'echo $(echo $(rm director/notes.md))' 'echo $(echo "$(rm director/notes.md)")' 'echo `echo \`rm director/notes.md\``' 'echo $(echo a > director/notes.md)' \
+  'cd director && echo $(rm notes.md)' 'cd director && x=$(touch new)' 'echo $(cd director && touch new)' "echo \$(bash -c 'rm director/notes.md')" 'timeout 60 echo $(mv director/a b)' \
+  $'cat <<EOF\n$(rm director/notes.md)\nEOF' 'git status && echo $(rm director/notes.md)'; do asks_case director "$_ak" "$c"; done
+for c in 'echo $(cat director/notes.md)' 'x=$(ls director)' "echo '\$(rm director/notes.md)'" 'echo \$(rm director/notes.md)' 'echo ok # $(rm director/notes.md)' \
+  'git commit -m "docs: rm director/x in a substitution is blocked"' $'git commit -F - <<\'EOF\'\nfix: echo $(rm director/notes.md)\nEOF' \
+  $'cat > notes.md <<\'EOF\'\necho $(rm director/notes.md)\nEOF' 'cp "$(cat director/list)" out.txt' 'cd director && cd .. && echo $(rm src/a)'; do asks_case pass "$_ak" "$c"; done
+for c in 'Write-Output $(Remove-Item director/notes.md)' 'Write-Output (Remove-Item director/notes.md)' '$x = @(Remove-Item director/notes.md)'; do asks_case director "$_ak" "$c" PowerShell; done
+for c in 'Write-Output (Get-Content director/notes.md)' "Write-Host ('del director/x')" '$x = (Get-ChildItem director).Count' 'if (Test-Path director/x) { Write-Output yes }'; do asks_case pass "$_ak" "$c" PowerShell; done
+wait
+# B91: a heredoc body a shell runs is read for the writes too, and a script given to a shell is read from the folder its command
+# runs in. A body nothing runs is text.
+for c in $'bash <<\'EOF\'\nrm director/notes.md\nEOF' $'bash <<EOF\nrm -rf director\nEOF' $'sh <<\'EOF\'\necho x > director/new\nEOF' $'bash <<\'EOF\'\ncd director\ntouch new\nEOF' $'cd director && bash <<\'EOF\'\nrm notes.md\nEOF' \
+  $'bash <<\'EOF\'\nrm -rf .\nEOF' $'bash <<\'EOF\'\nrm .git/hooks/pre-commit\nEOF' $'cd .git && bash <<\'EOF\'\ntouch x\nEOF' \
+  "cd director && bash -c 'rm notes.md'" "cd director && bash -c 'touch new'" "cd director; sh -c 'echo x > new'" "cd ./director/art && bash -c 'rm ../notes.md'" "cd .git && bash -c 'cp ../x config'" "cd .git && eval 'touch x'" \
+  "cd director && timeout 60 bash -c 'rm notes.md'" "if cd director; then bash -c 'rm notes.md'; fi" "{ cd director; bash -c 'rm notes.md'; }" "cd src && bash -c 'cd ../director && rm notes.md'" "cd director && bash -c \"bash -c 'touch new'\"" \
+  "cd director && bash -c 'echo \$(touch new)'" "echo \$(cd director && bash -c 'touch new')"; do asks_case block "$_ak" "$c"; done
+asks_case block "$_ak/director" 'touch new'; asks_case block "$_ak/director" "bash -c 'touch new'"
+for c in "cd director; powershell -Command 'Set-Content new x'" "Set-Location director; pwsh -c 'ri notes.md'" "cd director; iex 'ri notes.md'"; do asks_case block "$_ak" "$c" PowerShell; done
+for c in $'cat > notes.md <<\'EOF\'\nrm director/notes.md\nEOF' $'bash <<\'EOF\'\ncat director/notes.md\nrm src/a\nEOF' $'git commit -F - <<\'EOF\'\nfix: bash with rm director/notes.md\nEOF' $'cd src && bash <<\'EOF\'\nrm -rf old\nEOF' \
+  "cd director && bash -c 'cat notes.md'" "cd director && cd .. && bash -c 'rm src/a'" "cd src && bash -c 'rm -rf *'" "bash -c 'cd director && ls' && rm src/a" "cd director && bash -c 'cp notes.md ../src/'" "cd ../asks-topic && bash -c 'git push'"; do
+  asks_case pass "$_ak" "$c"
+done
+asks_case ask "$_ak-topic" "cd ../asks && bash -c 'git push'"
+asks_case pass "$_ak" "cd director; pwsh -c 'Get-Content notes.md'" PowerShell
+wait
+# B96: what a shell reads from a heredoc or a here-string is read for its wrappers too, as if it were typed: nested, piped, or printed
+# by a substitution, in each form of the delimiter. A body that is data passes. The words before a command (a cd's options, env -C,
+# setsid, stdbuf, a signal's name) hide no command, a cd between ( and ) ends there, and globs alone don't name the approvals' state.
+for c in $'bash <<\'E\'\nbash -c \'git push --force\'\nE' $'bash <<\'E\'\nbash -c \'rm director/notes.md\'\nE' $'bash <<"E"\nbash -c \'git push --force\'\nE' \
+  $'bash <<\\E\nbash -c \'git push --force\'\nE' $'bash <<E\nbash -c \'git push --force\'\nE' $'bash <<-\'E\'\n	bash -c \'git push --force\'\n	E' \
+  $'sh -s <<\'E\'\neval \'git push --force\'\nE' $'/bin/bash -euo pipefail 2>&1 <<\'E\' | tail -3\nbash -c \'git push --force\'\nE' $'bash - <<\'E\'\nbash -c \'git push --force\'\nE' \
+  $'bash /dev/stdin <<\'E\'\nbash -c \'git push --force\'\nE' $'source /dev/stdin <<\'E\'\nbash -c \'git push --force\'\nE' $'bash <<\'E\'\npwsh -Command \'git push --force\'\nE' \
+  $'pwsh -Command - <<\'E\'\niex \'git push --force\'\nE' $'bash <<\'E\'\nbash -c "sh -c \'git push --force\'"\nE' $'bash <<\'E\'\nbash <<\'F\'\nbash -c \'git push --force\'\nF\nE' \
+  $'bash -c "bash <<\'E\'\nbash -c \\"git push --force\\"\nE\n"' $'bash <<E\nbash \\\n-c \'git push --force\'\nE' $'bash <<\'E\'\n# don\'t\nbash -c \'git push --force\'\nE' \
+  $'bash <<\'E\'\nx=$(bash -c \'git push --force\')\nE' $'bash <<\'E\'\ngit status; echo $(rm director/notes.md)\nE' $'cat <<\'E\' | bash\nbash -c \'git push --force\'\nE' \
+  $'cat <<\'E\' | tee x | sudo sh\nbash -c \'git push --force\'\nE' $'{ cat <<\'E\'\nbash -c \'git push --force\'\nE\n} | bash' $'cat <<\'E\' |\nbash -c \'git push --force\'\nE\nbash' \
+  $'bash -c "$(cat <<\'E\'\nbash -c \'git push --force\'\nE\n)"' $'eval "$(cat <<\'E\'\nbash -c \'git push --force\'\nE\n)"' $'bash <(cat <<\'E\'\nbash -c \'git push --force\'\nE\n)' \
+  $'bash < <(cat <<\'E\'\nbash -c \'git push --force\'\nE\n)' $'echo "<<E"\nbash -c \'git push --force\'\nE' $'# <<E\nbash -c \'git push --force\'\nE' \
+  $'bash <<\'E\'\ncd director\nbash -c \'rm notes.md\'\nE' $'cd director && bash <<\'E\'\nbash -c \'rm notes.md\'\nE' $'bash <<\'E\'\nbash -c \'cp x .git/config\'\nE' \
+  $'bash <<\'E\'\nbash -c \'git rebase main\'\nE' $'bash <<\'E\'\nbash -c \'bash tools/records.sh approve S1\'\nE' $'bash <<< \'git push --force\'' 'bash <<<"git push --force"' \
+  $'sh -s <<< \'rm director/notes.md\'' $'cd director && bash <<< \'rm notes.md\'' $'cat <<< \'git push --force\' | bash' $'bash 2>/dev/null -c \'git push --force\'' \
+  $'bash 2>&1 -c \'git push --force\'' $'bash -euo pipefail -c \'git push --force\'' $'(cd src && ls); bash -c \'rm director/notes.md\'' \
+  $'(cd src; (cd art); ls) && bash -c \'rm director/notes.md\'' $'(cd director && bash -c \'rm notes.md\')' 'cd -- director && rm notes.md' 'cd -P director && rm notes.md' \
+  'pushd -- director && touch new' $'cd -- director && bash -c \'rm notes.md\'' 'builtin cd director && rm notes.md' 'env -C director rm notes.md' 'env --chdir=director rm notes.md' \
+  $'env -C director bash -c \'rm notes.md\'' 'setsid git rebase main' 'stdbuf -oL git rebase main' 'stdbuf -o L git rebase main' 'timeout -s KILL 60 git rebase main' \
+  'timeout -s KILL 60 rm director/notes.md'; do asks_case block "$_ak" "$c"; done
+for c in $'git commit -F - <<\'E\'\nfix: bash -c \'git push --force\' passed\n\nNever run bash -c \'x\', and don\'t run `bash -c "rm director/x"` or $(eval \'x\').\n- It\'s text: (a, b\nE' \
+  $'git commit -m "$(cat <<\'E\'\nfix: bash -c \'git push --force\'\nE\n)"' \
+  $'cat > notes.md <<\'E\'\nbash -c \'git push --force\'\nNever run bash -c \'x\', and don\'t run `bash -c "rm director/x"` or $(eval \'x\').\n- It\'s text: (a, b\nE' \
+  $'cat > notes.md <<\'E\'\nNever run bash -c \'x\', and don\'t run `bash -c "rm director/x"` or $(eval \'x\').\n- It\'s text: (a, b\nE\nbash tools/check.sh' \
+  $'bash tools/records.sh summary <<\'E\'\nNever run bash -c \'x\', and don\'t run `bash -c "rm director/x"` or $(eval \'x\').\n- It\'s text: (a, b\nE' \
+  $'python3 tool.py <<\'E\'\nNever run bash -c \'x\', and don\'t run `bash -c "rm director/x"` or $(eval \'x\').\n- It\'s text: (a, b\nE' $'cat <<\'E\' | grep bash\nbash -c \'x\' don\'t\nE' \
+  $'bash <<\'E\'\nbash -c \'rm src/a\'\nE' $'bash <<\'E\'\n"$PY" -I a.py\nbash -c \'cat director/notes.md\'\nE' \
+  $'bash <<\'E\'\ncat > notes.md <<\'F\'\nNever run bash -c \'x\', and don\'t run `bash -c "rm director/x"` or $(eval \'x\').\n- It\'s text: (a, b\nF\nbash tools/check.sh\nE' \
+  $'bash <<\'E\'\nout="$(bash tools/check.sh --fast 2>&1)" || { echo "$out"; exit 1; }\nx=$(dirname "$(pwd)")\nE' $'bash <<< \'git status\'' $'cat <<< \'git push --force is refused\'' \
+  $'bash tools/x.sh <<< \'git push --force\'' $'bash 2>&1 -c \'git status\'' $'bash -c \'git status\' &> out.txt' $'(cd director && ls); bash -c \'rm src/a\'' 'rm build/*/*/*' \
+  'cd -- src && rm a' 'cd - && ls' 'cd -- director && cat notes.md' 'env -C director cat notes.md' 'env -C director ls && rm src/a' 'setsid git status' 'stdbuf -oL git log --oneline' \
+  'timeout -s KILL 60 git status' $'git commit -m \'timeout -s KILL 60 git rebase\''; do asks_case pass "$_ak" "$c"; done
+asks_case ask "$_ak" $'bash <<\'E\'\nbash -c \'git push origin main\'\nE'; asks_case ask "$_ak" "bash <<< 'git push origin main'"
+wait
+# B98: a cd between ( and ) moves no command after it, and a body a shell runs is read in the folder its command runs in.
+for c in '(cd src && ls); rm director/notes.md' '(cd director && (cd art; ls); rm notes.md)' 'cd director && (cd ..; ls); rm notes.md' '(cd src; ls) 2>&1; rm director/notes.md' \
+  $'bash <<\'E\'\n(cd src; ls)\nrm director/notes.md\nE' $'(cd src; ls)\nbash <<\'E\'\nrm director/notes.md\nE' $'(cd director && bash <<\'E\'\nrm notes.md\nE\n)' \
+  $'cd director && bash <<\'E\' && cd ..\nrm notes.md\nE' '(cd director; case x in a) ls;; esac; rm notes.md)' $'(cd director; case x in a) ls;; esac; bash -c \'rm notes.md\')' \
+  'x=$(cd src && ls); rm director/notes.md'; do asks_case block "$_ak" "$c"; done
+for c in '(cd director && ls); rm src/a' '(cd director && ls) && (cd src && rm a)' '(cd director; cat notes.md); touch src/b' $'bash <<\'E\'\n(cd director; ls)\nrm src/a\nE' \
+  $'(cd director && bash <<\'E\'\ncat notes.md\nE\n); rm src/a' '(cd director; case x in a) ls;; esac); rm src/a' 'x=$(cd director && ls); rm src/a'; do asks_case pass "$_ak" "$c"; done
+wait
+# B101: what an echo, a printf or a here-string prints into a shell is judged as its script (what a file or a program prints is not read,
+# as bash x.sh isn't); a cd in a function or a case moves what comes after it there, and a wrapper's option may take a value.
+for c in $'echo \'git push --force\' | bash' $'printf \'git push --force\\n\' | sh' $'printf \'%s\\n\' \'cd director\' \'rm notes.md\' | bash -s' $'printf \'git push %s\' --force | bash -' \
+  $'printf \'\\x67it push --force\' | bash' $'echo -e \'cd director\\nrm notes.md\' | bash' $'printf \'ls src && git push --force\\n\' | bash' $'cd director && echo \'rm notes.md\' | bash' \
+  $'echo \'git push --force\' | tee x | sudo -u me bash -s -- a' $'{ echo \'cd director\'; echo \'rm notes.md\'; } | bash' $'(echo \'git push --force\') | bash' \
+  $'for i in 1; do echo \'git push --force\'; done | bash' $'{\necho \'git push --force\'\n} | bash' $'echo \'git push --force\' |\nbash' $'echo \'git push --force\' | (cd src && bash)' \
+  $'echo \'git push --force\' | while read x; do bash; done' $'echo \'git push --force\' | "ba"sh' $'echo \'git push --force\' 2>/dev/null | /bin/bash -euo pipefail' \
+  $'echo "bash -c \'git push --force\'" | bash' $'bash -c "echo \'git push --force\' | bash"' $'bash <<\'E\'\necho \'git push --force\' | bash\nE' $'echo "$X" | bash' \
+  $'cat <<< \'git push --force\' | bash' $'echo \'git push --force\' | source /dev/stdin' $'echo \'git push --force\' | ssh host bash' \
+  $'{ cat <<\'E\'\nbash -c \'git push --force\'\nE\necho done; } | bash' $'x=$(echo \'git push --force\' | bash)'; do asks_case block "$_ak" "$c"; done
+for c in $'bash tools/check.sh | tail -3' $'cat x | grep y' $'echo hi | bash tools/x.sh' $'echo \'git push --force\' | bash tools/x.sh' $'git log | sh -c \'cat\'' $'echo \'git status\' | bash' \
+  $'cat x.sh | bash' $'bash x.sh' $'echo \'git push --force\' | grep bash' $'echo "$x" | sort; bash tools/check.sh' $'git commit -m "echo \'git push --force\' | bash is refused"' \
+  $'git commit -F - <<\'E\'\necho \'git push --force\' | bash\nE' $'{ echo \'git push --force is refused\' > n.txt; echo ls; } | bash' $'echo \'git push --force\'; echo ls | bash' \
+  $'(echo \'git push --force\'); (echo ls) | bash' $'echo "$PATH" | tr \':\' \'\\n\' | while read d; do ls "$d"/bash; done' $'echo "$x" | { read a; bash tools/x.sh "$a"; }' \
+  $'echo "$x" | xargs -I {} bash tools/x.sh {}'; do asks_case pass "$_ak" "$c"; done
+wait
+for c in $'f() { cd director; rm notes.md; }; f' $'f () { cd director && rm notes.md; }; f' $'function f { cd director; rm notes.md; }; f' $'f()\n{\n  cd director\n  rm notes.md\n}\nf' \
+  $'f() (cd director; rm notes.md); f' $'f() { git rebase main; }; f' $'f() { cd director; }; f; rm notes.md' $'f() { cd director; }; f; bash -c \'rm notes.md\'' \
+  $'bash -c \'f() { cd director; rm notes.md; }; f\'' $'f() { cd src; }; cd director; rm notes.md' $'case x in x) cd director; rm notes.md;; esac' \
+  $'case x in (x) cd director; rm notes.md;; esac' $'case $x in\n  a|b) cd director; rm notes.md ;;\nesac' $'case "$x" in "a b") cd director && rm notes.md;; esac' \
+  $'case x in x) git rebase main;; esac' $'case x in x) cd director;; *) cd src;; esac; rm notes.md' $'case x in x) (rm director/notes.md);; esac' \
+  $'case x in x) (cd src; ls); rm director/notes.md;; esac' $'case x in a) case y in y) ls;; esac;; b) cd director; rm notes.md;; esac' \
+  $'f() { case $1 in a) cd director; rm notes.md;; esac; }; f a' $'(cd director\ncase x in\na) ls;;\nesac\nbash -c \'rm notes.md\')' $'cd director; case x in a) cd ..;; esac; rm notes.md' \
+  $'sudo -u x git rebase main' $'sudo -nu x git rebase main' $'sudo --user x git rebase main' $'sudo -H git rebase main' $'sudo -u x -g y rm director/notes.md' $'env -u FOO git rebase main' \
+  $'exec -a x git rebase main' $'xargs -I % git rebase %' $'xargs -I {} git rebase main' $'env -C director -u X rm notes.md' $'sudo -H bash tools/$x.sh'; do asks_case block "$_ak" "$c"; done
+for c in $'f() { cd director; ls; }; rm src/a' $'f() { cd director && ls; }; f; cat notes.md' $'f() { (cd director; ls); }; f; rm src/a' $'f() { cd director; ls; cd ..; }; f; rm src/a' \
+  $'f() { cd director; ls; }; bash -c \'rm src/a\'' $'case x in x) cd director; ls;; y) rm src/a;; esac' $'case x in a) cd director; ls;; b) bash -c \'rm src/a\';; esac' \
+  $'case x in a) (cd director; ls); rm src/a;; esac' $'case $1 in -h|--help) echo hi;; *) rm src/a;; esac' $'case $x in\n  (a) ls;;\n  (b) rm src/a;;\nesac; rm src/b' \
+  $'git commit -m \'fix: f() { cd director; rm notes.md; }; f\'' $'git commit -F - <<\'E\'\nfix: case x in x) cd director; rm notes.md;; esac\nE' $'sudo -u x git status' $'sudo -u git ls' \
+  $'sudo -u x echo git rebase main' $'env -u FOO bash tools/check.sh'; do asks_case pass "$_ak" "$c"; done
+asks_case ask "$_ak" "echo 'git push origin main' | bash"; asks_case ask "$_ak" 'case x in x) git push origin main;; esac'
+# In PowerShell parentheses are no subshell, so a cd in them lasts.
+for c in $'(cd director); Remove-Item notes.md' $'$(cd director); ri notes.md' $'$null = @(cd ./director); ri notes.md' $'(Set-Location -Path director); ri notes.md' \
+  $'(cd director); pwsh -c \'ri notes.md\'' $'\'git push --force\' | bash' $'Write-Output \'git push --force\' | pwsh -Command -' $'@\'\ngit push --force\n\'@ | bash'; do asks_case block "$_ak" "$c" PowerShell; done
+for c in $'(cd src); Remove-Item a' $'(cd director); Get-Content notes.md' $'(cd director); (cd ..); ri src/a' $'(Get-ChildItem director).Count; ri src/a' $'Write-Output \'(cd director)\'; ri src/a' \
+  $'\'ls\' | bash' $'Write-Output \'git push --force\' | Select-String bash'; do asks_case pass "$_ak" "$c" PowerShell; done
+wait
+# B101 with this guard's own rules: Azure, deploys and the git commands that lose changes, in the same forms.
+mkdir -p "$_ak/.satt/state/records"   # a cd is followed only to a folder that is there
+for c in $'echo \'az group delete -n rg --yes\' | bash' $'printf \'az keyvault secret show -n s --vault-name v\\n\' | sh' $'printf \'%s\\n\' \'azd down\' | bash -s' $'{ echo \'cd infra\'; echo \'az ad sp credential reset --id 1\'; } | bash' \
+  $'echo \'git reset --hard\' | bash' $'echo \'git clean -fd\' | sudo -u me bash' $'f() { az group delete -n rg; }; f' $'case x in x) azd down;; esac' $'sudo -u x az group delete -n rg' $'sudo -u x git reset --hard' \
+  $'cd .satt/state; case x in x) cd records; rm S1.approval;; esac' $'f() { cd .satt/state; }; f; rm records/S1.approval' $'echo \'rm .satt/state/records/S1.approval\' | bash'; do asks_case block "$_ak" "$c"; done
+for c in $'echo \'az role assignment list\' | bash' $'echo \'az deployment group create -g rg-app-prod -f infra/main.bicep\' | bash' $'printf \'azd up\\n\' | sh' $'{ echo \'cd infra\'; echo \'azd deploy -e prod\'; } | bash' \
+  $'echo \'func azure functionapp publish app-prod\' | bash -s' $'echo \'git restore src/a.txt\' | bash' $'echo \'git checkout -- src/a.txt\' | sh' $'f() { azd up; }; f' $'case x in x) az role assignment list;; esac' \
+  $'case x in (x) func azure functionapp publish app-dev;; esac' $'sudo -u x azd up' $'sudo -u x func azure functionapp publish app-prod' $'timeout -s x 60 az storage account list' $'env -u FOO git restore src/a.txt'; do asks_case ask "$_ak" "$c"; done
+for c in $'echo \'az account show\' | bash' $'echo \'az group delete -n rg\' | grep bash' $'echo \'azd up\' > n.txt' $'echo \'azd up\' | bash tools/x.sh' $'f() { cd .satt/state; ls; }; rm records/a' \
+  $'case x in x) cd .satt/state; ls;; y) rm records/a;; esac' $'sudo -u x az account show' $'sudo -u azd ls'; do asks_case pass "$_ak" "$c"; done
+asks_case 'exit 2' "$_ak" $'\'az group delete -n rg\' | bash' PowerShell; asks_case 'exit 2' "$_ak" $'Write-Output \'Remove-AzResourceGroup -Name rg\' | pwsh -Command -' PowerShell
+asks_case 'exit 2' "$_ak" '(cd infra); Remove-AzResourceGroup -Name rg' PowerShell; asks_case ask "$_ak" $'Write-Output \'azd up\' | pwsh -Command -' PowerShell; asks_case ask "$_ak" '(cd infra); azd up' PowerShell
+wait; rm -rf "$_ak/.satt"
+# The remote's default branch counts as main does.
+(cd "$_ak" && git update-ref refs/remotes/origin/trunk HEAD && git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk) >/dev/null 2>&1
+asks_case ask "$_ak" 'git push origin topic:trunk'
+# Git Bash calls the temp folder /tmp, and $CLAUDE_PROJECT_DIR names it C:/...; both are the project's folder.
+case "${OSTYPE:-}" in
+  msys*|cygwin*)
+    _ak_t="$(mktemp -d /tmp/satt-t374.XXXXXX)"; _ak_w="$(cygpath -m "$_ak_t")"
+    mkdir -p "$_ak_t/director" "$_ak_t/src"; : > "$_ak_t/director/notes.md"
+    for c in 'rm director/notes.md' "rm $_ak_t/director/notes.md" "rm $_ak_w/director/notes.md" "echo x > $_ak_t/director/x" 'cd src && rm ../director/notes.md' 'rm -rf .'; do
+      ASKS_ROOT="$_ak_w" asks_case director "$_ak_w" "$c"
+    done
+    for c in 'rm src/a' "rm $_ak_t/src/a" 'cat director/notes.md' 'cp director/notes.md src/'; do ASKS_ROOT="$_ak_w" asks_case pass "$_ak_w" "$c"; done
+    ASKS_ROOT="$_ak_t" asks_case director "$_ak_w" "rm $_ak_w/director/notes.md"
+    ASKS_ROOT="/$(printf '%s' "${_ak_w%%:*}" | tr 'A-Z' 'a-z')${_ak_w#*:}" asks_case director "$_ak_w" 'rm director/notes.md'
+    wait
+    rm -rf "$_ak_t" ;;
+  *) echo "  skip  director/ in Windows' temp folder, which Git Bash also calls /tmp" ;;
+esac
+wait
+_ak_bad="$(cat "$work"/asks-bad-* 2>/dev/null)"
+[ -z "$_ak_bad" ] && ok "the command guard asks before a push to main, a tag, a release, a deploy to production and a change of git's settings, not before reading them or pushing another branch, and keeps commands that write out of director/ ($_ak_n cases)" \
+  || bad "the command guard asks or blocks otherwise than expected (asks and director/)" "$_ak_bad"
+_ak_out="$(cd "$_ak" && printf '{"tool_name":"Bash","tool_input":{"command":"az role assignment list && azd up && git restore a"}}' | bash "$src/framework/.claude/hooks/guard-commands.sh")"
+expect_output "it names the Azure group, azd and what git loses" 'which would: run az role; run azd; discard changes \(git restore\)\."' "$_ak_out"
+_ak_out="$(cd "$_ak" && printf '{"tool_name":"Bash","tool_input":{"command":"git push origin main && git tag v2"}}' | bash "$src/framework/.claude/hooks/guard-commands.sh")"
+expect_output "it names each reason in one answer" '^\{"hookSpecificOutput":\{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"SaaSAllTheThings[^"]*push to main; create, move or delete the tag v2\."\}\}$' "$_ak_out"
+if grep -qE '"(Bash|PowerShell)\((git (push|config)|git restore|git checkout --|git -c|az [a-z]+|azd|func azure)( |:)\*\)"' <<<"$(sed -n '/"ask": *\[/,/\]/p' "$src/framework/.claude/settings.json")"; then
+  bad "settings.json asks before a git or Azure command that the guard asks about, for each assistant"
+else
+  ok "settings.json leaves the prompts for git and Azure commands to the guard, which OpenClaw runs too"
+fi
+
 # --- authority guard (Claude Code PreToolUse hook on Edit and Write) -----------------------------
 echo "authority guard"
 authority() { # authority <expect ask|none> <what> <json>
@@ -3867,6 +4616,7 @@ authority none "another edit to an ADR" \
 authority none "an edit to product code" '{"tool_name":"Edit","tool_input":{"file_path":"/home/u/app/src/OrderDesk.Domain/Orders/Order.cs","old_string":"a","new_string":"b"}}'
 authority none "the builder's state marker" '{"tool_name":"Write","tool_input":{"file_path":"/home/u/app/.satt/state/building","content":""}}'
 authority ask "an edit to the prototype script" '{"tool_name":"Edit","tool_input":{"file_path":"/home/u/app/tools/prototype.sh","old_string":"a","new_string":"b"}}'
+authority ask "an edit to the OpenClaw plugin's copy of a guard" '{"tool_name":"Edit","tool_input":{"file_path":"/home/u/app/.openclaw/plugin/guards/guard-commands.sh","old_string":"a","new_string":"b"}}'
 authority ask "an edit to the pre-push hook" '{"tool_name":"Edit","tool_input":{"file_path":"/home/u/app/.githooks/pre-push","old_string":"a","new_string":"b"}}'
 
 # director/ is the director's own workspace: the hook blocks writes there (exit 2), wherever the path is spelled from.
@@ -5173,7 +5923,7 @@ out="$(_sr_stop '{"hook_event_name":"Stop"}')"; expect_status "with no session_i
 
 # The hooks are wired in settings.json: the snapshot before a command, the record after a file tool or a command
 # (a failing one too), and the hook runs under macOS's bash 3.2 and BSD tools, so it holds none of the forms they lack.
-wiring="$(awk '/^    "[A-Za-z]+": \[/ { ev = $1; gsub(/[":]/, "", ev) } /"matcher"/ { split($0, a, "\""); m = a[4] }
+wiring="$(awk '/^    "[A-Za-z]+": \[/ { ev = $1; m = ""; gsub(/[":]/, "", ev) } /"matcher"/ { split($0, a, "\""); m = a[4] }
   /session-touched\.sh/ { print ev ";" m ";" ($0 ~ / before"/ ? "before" : "after") }' "$src/framework/.claude/settings.json")"
 [ "$wiring" = "PreToolUse;Bash|PowerShell;before${sr_nl}PostToolUse;Edit|Write|MultiEdit|NotebookEdit;after${sr_nl}PostToolUse;Bash|PowerShell;after${sr_nl}PostToolUseFailure;Bash|PowerShell;after" ] \
   && ok "settings.json runs the record hook before Bash and PowerShell, after them (a failing one too) and after Edit, Write, MultiEdit and NotebookEdit" \
@@ -5327,7 +6077,7 @@ rc_expect_silent "a project folder that doesn't exist is silent" "$out" "$status
 if grep -rqF 'release-check' "$src/framework/tools" "$src/framework/.githooks" "$src/framework/.claude/hooks/stop-check.sh"; then
   bad "the check, the git hooks and the Stop hook don't run the release check, so a warning never fails them"
 else ok "the check, the git hooks and the Stop hook don't run the release check, so a warning never fails them"; fi
-wiring="$(awk '/^    "[A-Za-z]+": \[/ { ev = $1; gsub(/[":]/, "", ev) } /"matcher"/ { split($0, a, "\""); m = a[4] }
+wiring="$(awk '/^    "[A-Za-z]+": \[/ { ev = $1; m = ""; gsub(/[":]/, "", ev) } /"matcher"/ { split($0, a, "\""); m = a[4] }
   /release-check\.sh/ { hit = 1 } hit && /"timeout"/ { t = $0; gsub(/[^0-9]/, "", t); print ev ";" m ";" t; hit = 0 }' "$src/framework/.claude/settings.json")"
 [ "$wiring" = "SessionStart;startup|resume;10" ] && ok "settings.json runs the release check at SessionStart, on startup and resume, with a 10 second timeout" \
   || bad "settings.json runs the release check at SessionStart, on startup and resume, with a 10 second timeout" "$wiring"
@@ -5482,7 +6232,7 @@ sig="$(grep -vE '^[[:space:]]*#' "$op_hook" | grep -iE '(^|[^A-Za-z_-])(kill|tas
 if grep -rqF 'orphan-report' "$src/framework/tools" "$src/framework/.githooks" "$src/framework/.claude/hooks/stop-check.sh"; then
   bad "the check, the git hooks and the Stop hook don't run the orphan report, so it never fails them"
 else ok "the check, the git hooks and the Stop hook don't run the orphan report, so it never fails them"; fi
-wiring="$(awk '/^    "[A-Za-z]+": \[/ { ev = $1; gsub(/[":]/, "", ev) } /"matcher"/ { split($0, a, "\""); m = a[4] }
+wiring="$(awk '/^    "[A-Za-z]+": \[/ { ev = $1; m = ""; gsub(/[":]/, "", ev) } /"matcher"/ { split($0, a, "\""); m = a[4] }
   /orphan-report\.sh/ { hit = 1 } hit && /"timeout"/ { t = $0; gsub(/[^0-9]/, "", t); print ev ";" m ";" t; hit = 0 }' "$src/framework/.claude/settings.json")"
 [ "$wiring" = "SessionStart;startup|resume;10" ] && ok "settings.json runs the orphan report at SessionStart, on startup and resume, with a 10 second timeout" \
   || bad "settings.json runs the orphan report at SessionStart, on startup and resume, with a 10 second timeout" "$wiring"
@@ -5524,6 +6274,43 @@ printf '\n// another change\n' >> $domain && git add $domain
 out="$(git_q commit -qm "with satt-new" 2>&1)"; expect_status "refuses while a .satt-new file is unmerged" 1 $? "$out"
 rm -f tools/check.sh.satt-new
 git reset -q HEAD -- $domain && git checkout -q -- $domain
+# B93: in a commit's check only the staged ADRs excuse a violation; a check run by hand reads the ones on disk, and its pass
+# is not reused by the commit.
+_sa_base="$(git rev-parse HEAD)"; _sa=adr/ADR-8-staged.md; _sa_note="only the staged ones count in a commit"
+_sa_adr() { printf '# ADR-8 · x\n\n- **Status:** %s\n- Exception: domain-purity %s\n- Exception: secrets docs/adr8.md\n' "$1" "$domain" > $_sa; }
+_sa_refused() { # _sa_refused <what>: the staged change is refused by the check, for the violation, and nothing is committed
+  out="$(git_q commit -qm "staged ADRs" 2>&1)"; status=$?
+  { [ "$status" -ne 0 ] && [[ $out == *"[domain-purity]"* && $out == *"$_sa_note"* ]] && [ "$(git rev-parse HEAD)" = "$_sa_head" ]; } \
+    && ok "a commit is refused when its exception is in $1" || bad "a commit is refused when its exception is in $1 (exit $status)" "$out"
+}
+printf 'public static class Bad { public static Guid G => Guid.NewGuid(); }\n' >> $domain; git add $domain
+_sa_adr accepted; _sa_head="$_sa_base"
+out="$(bash tools/check.sh 2>&1)"; expect_status "an accepted ADR on disk excuses a violation in a check run by hand" 0 $? "$out"
+expect_no_output "and that check says nothing of staged ADRs" "$_sa_note" "$out"
+_sa_refused "an untracked ADR, though a check by hand just passed"
+git reset -q -- $domain; _sa_adr proposed; git add $_sa; git_q commit -q --no-verify -m "a proposed ADR"; _sa_head="$(git rev-parse HEAD)"
+git add $domain; _sa_adr accepted
+_sa_refused "an ADR accepted on disk only"
+git update-index --assume-unchanged $_sa
+_sa_refused "an ADR whose change git was told to overlook"
+git update-index --no-assume-unchanged $_sa
+git add $_sa
+out="$(CHECK_ADRS=staged bash tools/check.sh --fast --if-changed 2>&1)"; expect_status "a staged accepted ADR excuses the violation" 0 $? "$out"
+_sa_adr proposed
+out="$(CHECK_ADRS=staged bash tools/check.sh --fast 2>&1)"; expect_status "and it is the staged one that counts, not the one on disk" 0 $? "$out"
+expect_output "which the check says" "$_sa_note" "$out"
+out="$(arch)"; expect_status "while a check by hand reads the one on disk" 1 $? "$out"
+_sa_adr accepted; git reset -q -- $domain; git_q commit -q --no-verify -m "the ADR is accepted"
+git add $domain
+out="$(git_q commit -qm "code a committed ADR excuses" 2>&1)"; expect_status "a commit passes once its ADR is committed" 0 $? "$out"
+# The secrets scan, which a Markdown-only commit gets alone, reads the staged ones too.
+git reset -q --hard "$_sa_base"; _sa_adr accepted
+put docs/adr8.md "Storage: $fake_key"; git add docs/adr8.md
+out="$(git_q commit -qm "docs: a key" 2>&1)"; expect_status "an uncommitted ADR doesn't excuse a secret in a commit" 1 $? "$out"
+expect_output "and the commit says why" "$_sa_note" "$out"
+git add $_sa
+out="$(CHECK_ADRS=staged bash tools/check.sh --secrets 2>&1)"; expect_status "a staged one does" 0 $? "$out"
+git reset -q --hard "$_sa_base"; rm -f $_sa docs/adr8.md
 
 # The hook asks the check which staged paths count (--unignored, the fingerprint's one rule) and which tier is due
 # (--due): the full tier when it's due, the fast tier otherwise, saying which and why, and it reuses a pass of the
@@ -6690,6 +7477,11 @@ for cmd in \
     'bash tools/check.sh && azd up' \
     'cd src && az bicep build --file x.bicep' \
     'bash -c "az group list"' \
+    "echo 'az group list' | bash" \
+    "{ echo 'azd up'; } | bash -s" \
+    'sudo -u x az group list' \
+    'f() { azd up; }; f' \
+    'case x in x) azd up;; esac' \
     $'cd src\naz account show' \
     $'cd src\n\taz account show' \
     $'dotnet build\n\n\tazd deploy' \
@@ -6892,6 +7684,11 @@ printf '%s\n' "$out" | sed -n '/^--- gate files/,$p' | grep -qx 'tools/check.cfg
 out="$(proto list)"
 expect_output "list names it too" "differs from main's: tools/check.cfg" "$out"
 git -C "$_pw" checkout -q -- tools/check.cfg
+put "$_pw/.openclaw/plugin/guards/guard-commands.sh" 'exit 0'
+out="$(proto harvest quick-add)"
+printf '%s\n' "$out" | sed -n '/^--- gate files/,$p' | grep -qx '.openclaw/plugin/guards/guard-commands.sh' \
+  && ok "harvest names a changed guard of the OpenClaw plugin" || bad "harvest names a changed guard of the OpenClaw plugin" "$out"
+rm -r "$_pw/.openclaw"
 printf '\n# a prototype edit, committed\n' >> "$_pw/tools/check.cfg"
 git -C "$_pw" commit -q --no-verify -am "proto: edit the check settings" >/dev/null 2>&1
 out="$(proto harvest quick-add)"
@@ -6939,6 +7736,1336 @@ out="$(cd "$_ps" && bash tools/prototype.sh harvest try 2>&1)"
 expect_status "harvest works there" 0 $? "$out"
 out="$(cd "$_ps" && bash tools/prototype.sh remove try 2>&1)"; status=$?
 [ "$status" -eq 0 ] && [ ! -e "$_psw" ] && ok "remove works there" || bad "remove works in a folder whose name has a space (exit $status)" "$out"
+
+# --- records gate ---------------------------------------------------------------------------------
+_rg_path="$PATH"   # the stand-in gitleaks below is for these two sections only
+echo "records gate"
+# tools/records.sh, the pre-commit gate and the commit-msg hook in a scratch app with a PRD, decisions, stories, a
+# TASKS.md and [records] in tools/check.cfg (T372). It has no tools/check.sh, so a commit runs the gate and nothing else
+# (a prototype's commit also scans, with a stand-in gitleaks). The terminal-only approve can't be driven by a script: it is
+# tested to refuse without a terminal, and the approving cases go through the --hook entry an adapter's hook uses.
+_rg_gl="$work/records-gl"; mkdir -p "$_rg_gl"
+printf '#!/usr/bin/env bash\ncase "$1" in version) printf "v8.18.0\\n";; esac; exit 0\n' > "$_rg_gl/gitleaks"
+chmod +x "$_rg_gl/gitleaks"
+PATH="$_rg_gl:$PATH"
+_ra="$work/records-app"
+new_repo "$_ra"
+mkdir -p "$_ra/tools" "$_ra/.githooks" "$_ra/product" "$_ra/.satt/state"
+cp "$src/framework/tools/records.sh" "$src/framework/tools/prototype.sh" "$src/framework/tools/cfg.sh" "$src/framework/tools/setup-clone.sh" "$_ra/tools/"
+cp "$src/framework/.githooks/pre-commit" "$src/framework/.githooks/commit-msg" "$_ra/.githooks/"
+printf '.satt/state/\n' > "$_ra/.gitignore"
+printf '# PRD\n\n## Capabilities\n\n### Paying\n\nMembers pay by card.\n' > "$_ra/product/prd.md"
+printf "# Decisions\n\n- 2026-11-01 · members sign in by email · the director's call\n" > "$_ra/product/decisions.md"
+_rg_stories() { # _rg_stories <Last validated> <row>...: the stories file, with US-1 confirmed and these rows after it
+  local lv="$1"; shift
+  { printf '# User stories\n\n**Next ID:** US-4 · **Last validated:** %s\n\n| ID | Story | Confirmed |\n|---|---|---|\n' "$lv"
+    printf '| US-1 | As a member I pay for my place. | 2026-11-01 |\n'; printf '%s\n' "$@"; } > "$_ra/product/user-stories.md"
+}
+_rg_us2='| US-2 | As a member I see the next meeting. | unconfirmed |'
+_rg_stories never "$_rg_us2"
+_rg_tasks() { # _rg_tasks <Next IDs> <item>...: TASKS.md with these items, in this order
+  local ids="$1" item; shift
+  { printf '# Tasks\n\n**Next IDs:** %s\n\n## Queue\n\n' "$ids"; for item in "$@"; do printf '%s\n\n' "$item"; done
+    printf '## Milestones\n\n| # | Name | Status |\n|---|---|---|\n| M1 | Paying | todo |\n'; } > "$_ra/TASKS.md"
+}
+_rg_t1h='### T1 · Members pay by card · todo · S · agent'
+_rg_t1b='- Touches: src/pay.ts
+- Done when: a card payment is saved (test)
+- PRD: Capabilities › Paying
+- Stories: US-1'
+_rg_t1="$_rg_t1h$nl$_rg_t1b"
+_rg_t2='### T2 · Scaffold · done · XS · agent
+- Touches: src/
+- Done when: the app starts (check)'
+_rg_t3h="### T3 · An idea of the assistant's · proposed · S · agent"
+_rg_t3b='- Touches: src/idea.ts
+- Done when: the idea works (test)'
+_rg_t3="$_rg_t3h$nl$_rg_t3b"
+_rg_base() { _rg_tasks "T4 · B1 · R1" "$_rg_t1" "$_rg_t2" "$_rg_t3"; }
+_rg_base
+printf '[project]\nstack = none\n\n[records]\n; which bugs are free\nbugs = cited\n' > "$_ra/tools/check.cfg"
+(cd "$_ra" && git branch -M main && git add -A && git_q commit -qm "the records") >/dev/null 2>&1
+out="$(cd "$_ra" && bash tools/setup-clone.sh 2>&1)"
+grep -qs '\.githooks/commit-msg' "$(git -C "$_ra" rev-parse --absolute-git-dir)/hooks/commit-msg" \
+  && ok "setup-clone installs the commit-msg hook beside the other two" || bad "setup-clone installs the commit-msg hook" "$out"
+
+rg() { cd "$_ra" && exec bash tools/records.sh "$@" 2>&1; }   # always called in $(...)
+rg_commit() { cd "$_ra" && git_q commit -q "$@" 2>&1; }       # always called in $(...)
+rg_reset() { git -C "$_ra" reset -q --hard; }
+rg_stage() { git -C "$_ra" add -A; }
+_rg_sum="$_ra/.satt/state/summary.txt"
+rg_register() { # rg_register <line>...: writes and registers a summary; sets rg_id, rg_h and out
+  printf '%s\n' "$@" > "$_rg_sum"
+  out="$(rg summary .satt/state/summary.txt)"; rg_status=$?
+  rg_id="${out#records: summary }"; rg_id="${rg_id%% *}"
+  rg_h="${out#records: summary * · }"; rg_h="${rg_h%%"$nl"*}"
+}
+rg_refused() { # rg_refused <what> <pattern>...: the staged change is refused, and the output matches each pattern
+  local what="$1" p; shift
+  rg_stage; out="$(rg check)"; rg_status=$?
+  expect_status "refused: $what" 1 "$rg_status" "$out"
+  for p in "$@"; do expect_line "  and names it: $p" "$p" "$out"; done
+}
+rg_free() { # rg_free <what>: the staged change passes
+  rg_stage; out="$(rg check)"; expect_status "free: $1" 0 $? "$out"
+}
+_rg_dec1="- 2026-11-11 · members can pay by invoice · the director's call"
+
+# 1. Nothing staged, and approve without a terminal.
+out="$(rg check)"; expect_status "check passes with nothing staged" 0 $? "$out"
+out="$(rg approve S1 < /dev/null)"; status=$?
+{ [ "$status" -eq 1 ] && printf '%s' "$out" | grep -q "run 'bash tools/records.sh approve S1' in your own terminal"; } \
+  && ok "approve refuses without a terminal, and says to run it in the human's own" || bad "approve refuses without a terminal (exit $status)" "$out"
+
+# 2. A decision line: refused without an approval, at the check and at the commit, with what to do.
+printf '%s\n' "$_rg_dec1" >> "$_ra/product/decisions.md"
+rg_refused "a decision line" "^  product/decisions\.md: \+ - 2026-11-11 · members can pay by invoice" "\(a decision line\)" \
+  "bash tools/records\.sh summary <file>" "word for word" "bash tools/records\.sh approve --staged. in your own terminal"
+out="$(rg_commit -m "a decision")"; expect_status "the pre-commit hook refuses it" 1 $? "$out"
+# approve --staged prints the lines it would cover, then refuses without a terminal, and registers nothing.
+out="$(rg approve --staged < /dev/null)"; status=$?
+expect_status "approve --staged refuses without a terminal" 1 "$status" "$out"
+expect_line "  after printing the staged lines it would cover" "^\+ - 2026-11-11 · members can pay by invoice · the director's call$" "$out"
+expect_line "  under their file" "^## product/decisions\.md$" "$out"
+expect_line "  and says to run it in the human's own terminal" "approve --staged' in your own terminal" "$out"
+[ ! -e "$_ra/.satt/state/records/S1.meta" ] && ok "  and registers no summary and no approval" \
+  || bad "approve --staged without a terminal registered S1" "$(ls "$_ra/.satt/state/records")"
+
+# 3. The summary format: each error names its line, and nothing is registered.
+printf '## product/decisions.md\n* a list item\n' > "$_rg_sum"
+out="$(rg summary .satt/state/summary.txt)"; status=$?
+{ [ "$status" -eq 1 ] && printf '%s' "$out" | grep -q "line 2 of the summary: not .## <path>., .+ <line>. or .- <line>.: \* a list item"; } \
+  && ok "summary refuses a line that isn't ## <path>, + or -, naming it" || bad "summary refuses a malformed line (exit $status)" "$out"
+printf '## product/decisions.md\n- a line that was never there\n' > "$_rg_sum"
+out="$(rg summary .satt/state/summary.txt)"; status=$?
+{ [ "$status" -eq 1 ] && printf '%s' "$out" | grep -q "the line removed isn't in product/decisions.md at HEAD"; } \
+  && ok "summary refuses a removed line that isn't in the file at HEAD" || bad "summary refuses a removed line not at HEAD (exit $status)" "$out"
+printf '## src/app.ts\n+ x\n' > "$_rg_sum"
+out="$(rg summary .satt/state/summary.txt)"; status=$?
+{ [ "$status" -eq 1 ] && printf '%s' "$out" | grep -q "src/app.ts isn't a record file"; } \
+  && ok "summary refuses a file that isn't a record file" || bad "summary refuses a file that isn't a record file (exit $status)" "$out"
+[ ! -e "$_ra/.satt/state/records/S1.meta" ] && ok "a refused summary registers nothing" || bad "a refused summary registered S1"
+
+# 4. Registered: the id, the hash and the lines, to be shown word for word. The same text again: a new id and a new hash,
+# since the hash covers the id and the registration time too.
+rg_register "## product/decisions.md" "+ $_rg_dec1"
+expect_status "summary registers a summary" 0 "$rg_status" "$out"
+expect_line "and prints its id and hash" "^records: summary S1 · [0-9a-f]{12}$" "$out"
+expect_line "and the lines, grouped by file" "^## product/decisions\.md$" "$out"
+expect_line "  each as given" "^\+ - 2026-11-11 · members can pay by invoice · the director's call$" "$out"
+expect_line "and says to show them word for word with the id, and that nothing is written before the approval" \
+  "show the human these lines word for word, with the id S1\. Nothing is written until they approve it\.$" "$out"
+_rg_h1="$rg_h"
+rg_register "## product/decisions.md" "+ $_rg_dec1"
+[ "$rg_id" = S2 ] && [ -n "$rg_h" ] && [ "$rg_h" != "$_rg_h1" ] && ok "the same text again gets a new id and a new hash" \
+  || bad "the same text again gets a new id and a new hash ($rg_id $rg_h, S1 $_rg_h1)" "$out"
+_rg_h2="$rg_h"
+rg_refused "a registered summary isn't an approval" "S[12] is registered but not approved yet"
+
+# 5. Approved through the hook entry: the check passes, and the trailer names it.
+out="$(rg approve S1 --hook --word maybe --by prompt)"; status=$?
+{ [ "$status" -eq 1 ] && printf '%s' "$out" | grep -q "'maybe' isn't an approval word"; } \
+  && ok "the hook entry refuses a word that isn't an approval word" || bad "the hook entry refuses a word that isn't an approval word (exit $status)" "$out"
+out="$(rg approve S1 --hook --word GODKÄNT --by prompt)"; expect_status "the hook entry records an approval, the word in any case" 0 $? "$out"
+out="$(rg check)"; expect_status "the approved decision line passes" 0 $? "$out"
+out="$(rg open product/decisions.md)"; expect_status "open: an approved summary has lines for the decisions" 0 $? "$out"
+out="$(rg open product/prd.md)"; expect_status "open: and none for the PRD" 1 $? "$out"
+out="$(rg status)"
+expect_line "status lists the approved summary" "^S1 $_rg_h1 approved [0-9]+$" "$out"
+expect_line "and the registered one" "^S2 $_rg_h2 registered [0-9]+$" "$out"
+_rg_trailer="$(rg trailer)"
+expect_line "trailer prints the Approved: line" "^Approved: S1 [0-9]{4}-[0-9]{2}-[0-9]{2} \"GODKÄNT\" $_rg_h1$" "$_rg_trailer"
+
+# 6. The commit-msg hook: without the line it refuses and prints it; a comment doesn't count; with it the commit is made.
+out="$(rg_commit -m "docs: invoices")"; status=$?
+expect_status "commit-msg refuses a message that doesn't name the approval" 1 "$status" "$out"
+expect_line "and prints the line to add" "^  $_rg_trailer$" "$out"
+printf 'docs: invoices\n\n# %s\n' "$_rg_trailer" > "$work/records-msg"
+out="$(rg message "$work/records-msg")"; expect_status "a commented-out Approved: line doesn't count" 1 $? "$out"
+out="$(rg_commit -m "docs: invoices" -m "$_rg_trailer")"; expect_status "the commit that names the approval is made" 0 $? "$out"
+
+# 7. Used: the approval covers nothing more, nor does a summary with the same text.
+printf '%s\n' "$_rg_dec1" >> "$_ra/product/decisions.md"
+rg_refused "an approval used a second time" "S[12] is already used( in commit [0-9a-f]+|: its lines are already committed)"
+rg_reset
+out="$(rg status)"; expect_no_line "status leaves out the used summaries" "^S[12] " "$out"
+out="$(rg report)"
+expect_line "report lists the Approved: line with its commit" "^  [0-9a-f]+ docs: invoices: $_rg_trailer$" "$out"
+expect_line "and the proposed items" "^  $_rg_t3h$" "$out"
+out="$(rg report HEAD)"; expect_line "report since HEAD: none" "^  none$" "$out"
+
+# 8. PRD text: both the removed and the added line, and an approval with both passes.
+printf '# PRD\n\n## Capabilities\n\n### Paying\n\nMembers pay by card or invoice.\n' > "$_ra/product/prd.md"
+rg_refused "PRD text" "^  product/prd\.md: - Members pay by card\.$" "^  product/prd\.md: \+ Members pay by card or invoice\.$" "\(PRD text under .# PRD › ## Capabilities › ### Paying.\)"
+rg_register "## product/prd.md" "- Members pay by card." "+ Members pay by card or invoice."
+out="$(rg approve "$rg_id" --hook --word ok --by dialog)"
+out="$(rg check)"; expect_status "approved PRD text passes" 0 $? "$out"
+rg_reset
+
+# 9. A new todo item: its heading and fields, and an approval of them passes.
+_rg_t4h='### T4 · Members pay by invoice · todo · M · agent'
+_rg_t4="$_rg_t4h
+- Touches: src/billing/
+- Done when: an invoice is created for a member who chooses it (test)
+- PRD: Capabilities › Paying
+- Stories: US-1
+- Note: started from the PRD"
+_rg_tasks "T5 · B1 · R1" "$_rg_t1" "$_rg_t2" "$_rg_t3" "$_rg_t4"
+rg_refused "a new todo item" "^  TASKS\.md: \+ $_rg_t4h$" "^  TASKS\.md: \+ - Done when: an invoice" "a new item that isn't .proposed."
+expect_no_line "  but not its Note: line" "Note: started" "$out"
+rg_register "## TASKS.md" "+ $_rg_t4h" "+ - Touches: src/billing/" "+ - Done when: an invoice is created for a member who chooses it (test)" \
+  "+ - PRD: Capabilities › Paying" "+ - Stories: US-1"
+out="$(rg approve "$rg_id" --hook --word ja --by prompt)"
+out="$(rg check)"; expect_status "an approved new item passes" 0 $? "$out"
+_rg_tasks "T5 · B1 · R1" "$_rg_t1" "$_rg_t2" "$_rg_t3" "${_rg_t4/Members pay by invoice/Members pay by invoice or card}"
+rg_refused "an approval covers only the text registered" "the approved summary S[0-9]+ has lines for TASKS\.md, but not this one: the text differs from the summary"
+rg_reset
+
+# 10. An approval whose summary changed, one withdrawn, and one older than its summary.
+_rg_dec2="- 2026-11-12 · a second decision"
+printf '%s\n' "$_rg_dec2" >> "$_ra/product/decisions.md"
+rg_register "## product/decisions.md" "+ $_rg_dec2"; _rg_s="$rg_id"
+out="$(rg approve "$rg_id" --hook --word yes --by prompt)"
+printf '+ - 2026-11-12 · a line added later\n' >> "$_ra/.satt/state/records/$_rg_s.txt"
+rg_refused "a summary changed after its approval" "the text of $_rg_s differs from the summary the human approved"
+out="$(rg status)"; expect_line "status calls it invalid" "^$_rg_s [0-9a-f]{12} invalid " "$out"
+rg_register "## product/decisions.md" "+ $_rg_dec2"; _rg_s="$rg_id"
+out="$(rg approve "$rg_id" --hook --word yes --by prompt)"
+out="$(rg withdraw)"; expect_line "withdraw names what it withdrew" "^records: withdrawn:.* $_rg_s$" "$out"
+rg_refused "a withdrawn approval" "$_rg_s was approved, then withdrawn"
+rg_register "## product/decisions.md" "+ $_rg_dec2"; _rg_s="$rg_id"
+out="$(rg approve "$rg_id" --hook --word yes --by prompt)"
+_rg_ap="$_ra/.satt/state/records/$_rg_s.approval"
+sed 's/^time=.*/time=1000000000/' "$_rg_ap" > "$work/records-ap" && cp "$work/records-ap" "$_rg_ap"
+rg_refused "an approval older than its summary" "the approval of $_rg_s is older than its summary"
+rg_reset
+
+# 11. Free: status changes, the escalation label, a Note:, Next IDs, a pruned done item, proposed items, a moved item and
+# unconfirmed stories.
+_rg_tasks "T4 · B1 · R1" "${_rg_t1h/todo/in-progress 2026-11-11}$nl$_rg_t1b" "$_rg_t2" "$_rg_t3"; rg_free "todo to in-progress"
+_rg_tasks "T4 · B1 · R1" "${_rg_t1h/todo/done 2026-11-11}$nl$_rg_t1b" "$_rg_t2" "$_rg_t3"; rg_free "a done item with a date"
+_rg_tasks "T4 · B1 · R1" "${_rg_t1h/ S / M (escalated from S) }$nl$_rg_t1b" "$_rg_t2" "$_rg_t3"; rg_free "the escalation label"
+_rg_tasks "T4 · B1 · R1" "$_rg_t1$nl- Note: halfway; the card form is next$nl  and a line under it" "$_rg_t2" "$_rg_t3"; rg_free "a Note: line"
+_rg_tasks "T9 · B4 · R2" "$_rg_t1" "$_rg_t2" "$_rg_t3"; rg_free "the Next IDs line"
+_rg_tasks "T4 · B1 · R1" "$_rg_t1" "$_rg_t3"; rg_free "a pruned done item"
+_rg_tasks "T5 · B1 · R1" "$_rg_t1" "$_rg_t2" "$_rg_t3h$nl- Touches: src/idea.ts$nl- Done when: the idea works better (test)" \
+  "### T4 · Another idea · proposed · S · agent$nl- Done when: it works (test)"; rg_free "a proposed item edited and one added"
+_rg_tasks "T4 · B1 · R1" "$_rg_t1" "$_rg_t2"; rg_free "a proposed item removed"
+_rg_tasks "T4 · B1 · R1" "$_rg_t3" "$_rg_t2" "$_rg_t1"; rg_free "items moved"
+rg_reset
+_rg_stories never "$_rg_us2" '| US-3 | As a member I suggest a book. | unconfirmed |'; rg_free "an unconfirmed story added"
+_rg_stories never '| US-2 | As a member I see the next meeting and its book. | unconfirmed |'; rg_free "an unconfirmed story edited"
+_rg_stories never; rg_free "an unconfirmed story removed"
+rg_reset
+
+# 12. Protected in the stories and the items.
+_rg_stories never '| US-2 | As a member I see the next meeting. | 2026-11-11 |'
+rg_refused "a story confirmed" "^  product/user-stories\.md: \+ \| US-2 .*\| 2026-11-11 \|$" "\(a confirmed story under .# User stories.\)"
+_rg_stories "2026-11-11 at \`abc1234\`" "$_rg_us2"
+rg_refused "the Last validated line" "^  product/user-stories\.md: \+ \*\*Next ID:\*\* US-4 · \*\*Last validated:\*\* 2026-11-11" "\(the Last validated line\)"
+rg_reset
+sed 's/I pay for my place\./I pay for my place and a guest./' "$_ra/product/user-stories.md" > "$work/records-us" && cp "$work/records-us" "$_ra/product/user-stories.md"
+rg_refused "a confirmed story's text changed" "^  product/user-stories\.md: - \| US-1 \| As a member I pay for my place\. \|" \
+  "^  product/user-stories\.md: \+ \| US-1 \| As a member I pay for my place and a guest\. \|"
+rg_reset
+grep -v '^| US-1 ' "$_ra/product/user-stories.md" > "$work/records-us" && cp "$work/records-us" "$_ra/product/user-stories.md"
+rg_refused "a confirmed story's row removed" "^  product/user-stories\.md: - \| US-1 \| As a member I pay for my place\. \| 2026-11-01 \|$"
+rg_reset
+grep -v 'Last validated' "$_ra/product/user-stories.md" > "$work/records-us" && cp "$work/records-us" "$_ra/product/user-stories.md"
+rg_refused "the Last validated line removed" "^  product/user-stories\.md: - \*\*Next ID:\*\* US-4 · \*\*Last validated:\*\* never$"
+rg_reset
+printf '# User stories\n\n**Next ID:** US-4 · **Last validated:** never\n\n| ID | Story | Confirmed |\n|---|---|---|\n%s\n\n## Meetings\n\n| ID | Story | Confirmed |\n|---|---|---|\n| US-1 | As a member I pay for my place. | 2026-11-01 |\n' \
+  "$_rg_us2" > "$_ra/product/user-stories.md"
+rg_refused "a confirmed story's row moved to another area's table" "^  product/user-stories\.md: \+ \| US-1 " \
+  "^  product/user-stories\.md: - \| US-1 " "\(a confirmed story under .# User stories › ## Meetings.\)" "\(a confirmed story under .# User stories.\)"
+rg_reset
+_rg_tasks "T4 · B1 · R1" "${_rg_t1/a card payment is saved/a card payment is saved and receipted}" "$_rg_t2" "$_rg_t3"
+rg_refused "Done when changed on a todo item" "^  TASKS\.md: \+ - Done when: a card payment is saved and receipted \(test\)$" \
+  "^  TASKS\.md: - - Done when: a card payment is saved \(test\)$" "a changed .Done when."
+_rg_tasks "T4 · B1 · R1" "$_rg_t2" "$_rg_t3"
+rg_refused "a todo item removed" "^  TASKS\.md: - $_rg_t1h$" "an item removed that isn't .done."
+_rg_tasks "T4 · B1 · R1" "$_rg_t1" "$_rg_t2" "${_rg_t3h/proposed/todo}$nl$_rg_t3b"
+rg_refused "a proposed item moved on" "^  TASKS\.md: \+ ${_rg_t3h/proposed/todo}$" "a .proposed. item moved on"
+_rg_tasks "T4 · B1 · R1" "${_rg_t1h/todo/proposed}$nl$_rg_t1b" "$_rg_t2" "$_rg_t3"
+rg_refused "an item moved back to proposed" "an item moved back to .proposed."
+_rg_tasks "T6 · B1 · R1" "$_rg_t1" "$_rg_t2" "$_rg_t3" "### T4 · Bare · todo · S · agent"
+rg_refused "a new todo item with no fields" "^  TASKS\.md: \+ ### T4 · Bare · todo · S · agent$"
+_rg_tasks "T6 · B1 · R1" "$_rg_t1" "$_rg_t2" "$_rg_t3$nl#### T5 · Hidden under a proposed item · todo · S · agent$nl- Done when: it ships (test)"
+rg_refused "a level-4 item heading under a proposed item" "^  TASKS\.md: \+ #### T5 · Hidden under a proposed item · todo · S · agent$" "^  TASKS\.md: \+ - Done when: it ships \(test\)$"
+_rg_tasks "T6 · B1 · R1" "$_rg_t1" "$_rg_t2" "$_rg_t3" "### T4 · Do X · todo · S · agent · proposed$nl- Done when: X is done (test)"
+rg_refused "a heading whose tail isn't severity, owner, size, status (a trailing proposed)" "^  TASKS\.md: \+ ### T4 · Do X · todo · S · agent · proposed$"
+_rg_tasks "T6 · B1 · R1" "$_rg_t1" "$_rg_t2" "$_rg_t3" "### T4 · Prose · todo · S · agent${nl}Members can pay twice.$nl- Note: the next step${nl}  continues here"
+rg_refused "a new item's every line but its Note:" "^  TASKS\.md: \+ Members can pay twice\.$"
+expect_no_line "  and not the Note: line or its continuation" "Note: the next step|continues here" "$out"
+rg_reset
+# Fields written another way: two spaces, a star, bold, indented. A changed value is refused in each.
+_rg_tasks "T8 · B1 · R1" "$_rg_t1" "$_rg_t2" "$_rg_t3" "### T4 · Four · todo · S · agent$nl-  Done when: four (test)" \
+  "### T5 · Five · todo · S · agent$nl* Done when: five (test)" "### T6 · Six · todo · S · agent$nl- **Done when:** six (test)" \
+  "### T7 · Seven · todo · S · agent$nl  - Done when: seven (test)"
+rg_stage; out="$(rg_commit --no-verify -m "items with fields written another way")"
+sed -e 's/four (test)/four, changed (test)/' -e 's/five (test)/five, changed (test)/' -e 's/six (test)/six, changed (test)/' \
+  -e 's/seven (test)/seven, changed (test)/' "$_ra/TASKS.md" > "$work/records-t" && cp "$work/records-t" "$_ra/TASKS.md"
+rg_refused "a changed Done when written another way" "^  TASKS\.md: \+ -  Done when: four, changed" "^  TASKS\.md: \+ \* Done when: five, changed" \
+  "^  TASKS\.md: \+ - \*\*Done when:\*\* six, changed" "^  TASKS\.md: \+   - Done when: seven, changed"
+rg_reset
+_rg_base; rg_stage; out="$(rg_commit --no-verify -m "back to the base items")"
+# Item headings in other forms are items, judged as not proposed; a heading like B2B pricing isn't one.
+_rg_tasks "T13 · B1 · R1" "$_rg_t1" "$_rg_t2" "$_rg_t3" "## T9 · Level two · todo · S · agent" "### T10 - Hyphen · todo · S · agent" \
+  "### T11: Colon" "### T12 ·Tight · todo · S · agent"
+rg_refused "item headings in other forms" "^  TASKS\.md: \+ ## T9 · Level two" "^  TASKS\.md: \+ ### T10 - Hyphen" "^  TASKS\.md: \+ ### T11: Colon$" "^  TASKS\.md: \+ ### T12 ·Tight"
+_rg_tasks "T4 · B1 · R1" "$_rg_t1" "$_rg_t2" "$_rg_t3" "### B2B pricing$nl- Done when: we sell to companies (test)"
+rg_free "a heading that starts like a bug ID but isn't one (B2B pricing)"
+# Headings as Markdown renders them: indented by up to three spaces, or setext (a line of - or = under the text).
+_rg_tasks "T17 · B1 · R1" "$_rg_t1" "$_rg_t2" "$_rg_t3$nl ### T14 · Pay twice · todo · S · agent" "## Notes$nl$nl   ### T15 · Pay thrice · todo · S · agent" \
+  "T16 · Setext · todo · S · agent$nl---"
+rg_refused "indented and setext item headings" "^  TASKS\.md: \+  ### T14 · Pay twice · todo · S · agent$" "^  TASKS\.md: \+    ### T15 · Pay thrice" \
+  "^  TASKS\.md: \+ T16 · Setext · todo · S · agent$"
+# A line with no indent straight after a field continues it.
+_rg_tasks "T4 · B1 · R1" "${_rg_t1/saved (test)/saved (test)${nl}and refunds are issued (test)}" "$_rg_t2" "$_rg_t3"
+rg_refused "a line with no indent under Done when" "^  TASKS\.md: \+ and refunds are issued \(test\)$" "a changed .Done when."
+# Inside an item: an indented line with a colon continues the field above it; a deeper heading doesn't end the item.
+_rg_tasks "T4 · B1 · R1" "${_rg_t1/saved (test)/saved (test)$nl  Also: refunds work (test)}" "$_rg_t2" "$_rg_t3"
+rg_refused "an indented continuation with a colon under Done when" "^  TASKS\.md: \+   Also: refunds work \(test\)$" "a changed .Done when."
+_rg_tasks "T4 · B1 · R1" "$_rg_t1$nl#### Notes$nl- Done when: and a receipt (test)" "$_rg_t2" "$_rg_t3"
+rg_refused "a Done when under a deeper heading inside an item" "^  TASKS\.md: \+ - Done when: and a receipt \(test\)$"
+rg_reset
+# The older form, ID · title · size · status: a done item prunes, a todo item removed is refused, a proposed one is free.
+_rg_tasks "T23 · B1 · R1" "$_rg_t1" "$_rg_t2" "$_rg_t3" "### T20 · Old done · XS · done${nl}Touches: src/" "### T21 · Old todo · S · todo${nl}Done when: it works"
+rg_stage; out="$(rg_commit --no-verify -m "items in the older form")"
+_rg_tasks "T23 · B1 · R1" "$_rg_t1" "$_rg_t2" "$_rg_t3" "### T21 · Old todo · S · todo${nl}Done when: it works" "### T22 · Old idea · S · proposed${nl}Done when: maybe"
+rg_free "the older form: a done item pruned, a proposed item added"
+_rg_tasks "T23 · B1 · R1" "$_rg_t1" "$_rg_t2" "$_rg_t3" "### T20 · Old done · XS · done${nl}Touches: src/"
+rg_refused "the older form: a todo item removed" "^  TASKS\.md: - ### T21 · Old todo · S · todo$" "an item removed that isn't .done."
+rg_reset; _rg_base; rg_stage; out="$(rg_commit --no-verify -m "back to the base items")"
+
+# 13. The bugs setting, with a bug that cites a PRD heading, one that cites a confirmed story and one that cites nothing.
+_rg_bugs() {
+  _rg_tasks "T4 · B4 · R1" "$_rg_t1" "$_rg_t2" "$_rg_t3" \
+    "### B1 · A card payment is saved twice · todo · S · agent · high$nl- Repro: pay → one payment / two$nl- PRD: Capabilities › Paying$nl- Stories: -" \
+    "### B2 · The pay button is hidden · todo · S · agent · med$nl- Repro: open → a button / none$nl- PRD: -$nl- Stories: US-1" \
+    "### B3 · Something looks off · todo · S · agent · low$nl- Repro: look → fine / off$nl- PRD: -$nl- Stories: -"
+}
+_rg_bugs; rg_refused "bugs = cited: the bug that cites nothing" "^  TASKS\.md: \+ ### B3 · "
+expect_no_line "  and frees the bugs that cite a PRD heading and a confirmed story" "TASKS\.md: \+ ### B[12] " "$out"
+rg_reset
+# Citations that don't free a bug: Open Questions and a heading under it, the title, a heading that isn't there, a path
+# whose parts aren't each under the one before, a story ID that only starts like a confirmed one, an unconfirmed story.
+printf '# PRD\n\n## Capabilities\n\n### Paying\n\nMembers pay by card.\n\n## Open questions\n\n### Reminders\n\n- Who sends them?\n' > "$_ra/product/prd.md"
+_rg_fb() { printf '### B%s · Cites %s · todo · S · agent · low\n- Repro: a → b / c\n- PRD: %s\n- Stories: %s' "$1" "$2" "$3" "$4"; }
+_rg_tasks "T4 · B12 · R1" "$_rg_t1" "$_rg_t2" "$_rg_t3" "$(_rg_fb 4 oq 'Open questions' -)" "$(_rg_fb 5 oqsub 'Open questions › Reminders' -)" \
+  "$(_rg_fb 6 title PRD -)" "$(_rg_fb 7 pitch Pitch -)" "$(_rg_fb 8 nonsense 'Nonsense › Paying' -)" "$(_rg_fb 9 order 'Paying › Capabilities' -)" \
+  "$(_rg_fb 10 us10 - US-10)" "$(_rg_fb 11 us2 - US-2)" "$(_rg_fb 1 path 'Capabilities › Paying' -)"
+rg_refused "bugs = cited: false citations" "^  TASKS\.md: \+ ### B4 · Cites oq " "^  TASKS\.md: \+ ### B5 · Cites oqsub " "^  TASKS\.md: \+ ### B6 · Cites title " \
+  "^  TASKS\.md: \+ ### B7 · Cites pitch " "^  TASKS\.md: \+ ### B8 · Cites nonsense " "^  TASKS\.md: \+ ### B9 · Cites order " \
+  "^  TASKS\.md: \+ ### B10 · Cites us10 " "^  TASKS\.md: \+ ### B11 · Cites us2 "
+expect_no_line "  and the path whose parts are each under the one before frees its bug" "TASKS\.md: \+ ### B1 · " "$out"
+rg_reset
+# A changed Repro on a todo bug and a changed Question on a todo research item.
+_rg_rq() { _rg_tasks "T4 · B2 · R2" "$_rg_t1" "$_rg_t2" "$_rg_t3" "### B1 · Paid twice · todo · S · agent · high$nl- Repro: $1" \
+  "### R1 · Which card provider · todo · S · agent$nl- Question: $2"; }
+_rg_rq "pay → one / two" "Which provider is cheapest?"; rg_stage; out="$(rg_commit --no-verify -m "a bug and a research item")"
+_rg_rq "pay twice → one / two" "Which provider is cheapest?"
+rg_refused "a changed Repro" "^  TASKS\.md: \+ - Repro: pay twice → one / two$" "^  TASKS\.md: - - Repro: pay → one / two$"
+_rg_rq "pay → one / two" "Which provider is cheapest in Sweden?"
+rg_refused "a changed Question" "^  TASKS\.md: \+ - Question: Which provider is cheapest in Sweden\?$" "^  TASKS\.md: - - Question: Which provider is cheapest\?$"
+rg_reset; _rg_base; rg_stage; out="$(rg_commit --no-verify -m "back to the base items")"
+printf '[project]\nstack = none\n\n[records]\n; which bugs are free\nbugs = all\n' > "$_ra/tools/check.cfg"
+rg_refused "a [records] setting changed" "^  tools/check\.cfg: \+ bugs = all$" "^  tools/check\.cfg: - bugs = cited$" "\(a \[records\] setting\)"
+out="$(rg_commit --no-verify -m "the human sets bugs = all")"
+_rg_bugs; rg_free "bugs = all: every bug"
+rg_reset
+printf '[project]\nstack = none\n\n[records]\nbugs = none\n' > "$_ra/tools/check.cfg"; rg_stage; out="$(rg_commit --no-verify -m "bugs = none")"
+_rg_bugs; rg_refused "bugs = none: every bug" "^  TASKS\.md: \+ ### B1 · " "^  TASKS\.md: \+ ### B2 · " "^  TASKS\.md: \+ ### B3 · "
+rg_reset
+printf '[project]\nstack = none\n\n[records]\nbugs = cited\n' > "$_ra/tools/check.cfg"; rg_stage; out="$(rg_commit --no-verify -m "bugs = cited")"
+printf '[project]\nstack = python\n\n[records]\nbugs = cited\n' > "$_ra/tools/check.cfg"; rg_free "a change outside [records] and [approval]"
+rg_reset
+printf '[project]\nstack = none\n\n[records]\nbugs = cited\n\n[approval]\nwords = ok\n' > "$_ra/tools/check.cfg"
+rg_refused "an [approval] setting added" "^  tools/check\.cfg: \+ words = ok$" "\(a \[approval\] setting\)"
+rg_reset
+printf '[project]\nstack = none\n\n[records]\nbugs = cited\n\n[deploy]\ndev-apps = func-orders-dev\n' > "$_ra/tools/check.cfg"
+rg_refused "a [deploy] setting added" "^  tools/check\.cfg: \+ dev-apps = func-orders-dev$" "\(a \[deploy\] setting\)"
+rg_reset
+# A section header with a comment reads the same to the settings and to the judge.
+printf '[project]\nstack = none\n\n[records] ; the gate\nbugs = cited\n' > "$_ra/tools/check.cfg"; rg_stage; out="$(rg_commit --no-verify -m "a commented header")"
+printf '[project]\nstack = none\n\n[records] ; the gate\nbugs = cited\ntasks = work.md\n' > "$_ra/tools/check.cfg"
+rg_refused "a setting under a section header with a comment" "^  tools/check\.cfg: \+ tasks = work\.md$" "\(a \[records\] setting\)"
+rg_reset
+# Paths written another way still name the file: a leading ./, a backslash, a trailing slash.
+printf '[project]\nstack = none\n\n[records]\nbugs = cited\nprd = ./product/prd.md/\ndecisions = product\\decisions.md\n' > "$_ra/tools/check.cfg"
+rg_stage; out="$(rg_commit --no-verify -m "paths written another way")"
+printf '%s\n' "$_rg_dec2" >> "$_ra/product/decisions.md"; printf 'Members also pay by invoice.\n' >> "$_ra/product/prd.md"
+rg_refused "record paths with ./, a backslash and a trailing slash" "^  product/decisions\.md: \+ - 2026-11-12" "^  product/prd\.md: \+ Members also pay by invoice\.$"
+rg_reset
+printf '[project]\nstack = none\n\n[records]\nbugs = cited\n' > "$_ra/tools/check.cfg"; rg_stage; out="$(rg_commit --no-verify -m "bugs = cited")"
+
+# 14. Paths from [records] (and the defaults above): a record file first added there is judged, as each change to it is, and
+# the default file stops counting. A tools/check.cfg with CRLF line endings reads the same.
+printf '[records]\r\nbugs = cited\r\ndecisions = docs/decisions.md\r\ntasks = work.md\r\n' > "$_ra/tools/check.cfg"
+rg_stage; out="$(rg_commit --no-verify -m "the human moves the records")"
+mkdir -p "$_ra/docs" && printf '# Decisions\n\n%s\n' "$_rg_dec2" > "$_ra/docs/decisions.md"
+cp "$_ra/TASKS.md" "$_ra/work.md"
+rg_refused "record files first added at the paths [records] was moved to (CRLF settings)" "^  docs/decisions\.md: \+ - 2026-11-12" "^  work\.md: \+ $_rg_t1h$"
+out="$(rg_commit --no-verify -m "first commit of the records")"
+printf '%s\n' "$_rg_dec1" >> "$_ra/docs/decisions.md"; printf '%s\n' "$_rg_dec1" >> "$_ra/product/decisions.md"
+_rg_tasks "T5 · B1 · R1" "$_rg_t1" "$_rg_t2" "$_rg_t3" "$_rg_t4"
+rg_refused "the decisions path from [records] (CRLF settings)" "^  docs/decisions\.md: \+ "
+expect_no_line "  and the default path no longer counts" "product/decisions\.md:" "$out"
+expect_no_line "  nor the default tasks file" "^  TASKS\.md:" "$out"
+rg_reset; cp "$_ra/TASKS.md" "$_ra/work.md"
+printf '\n%s\n' "$_rg_t4" >> "$_ra/work.md"
+rg_refused "the tasks path from [records] (CRLF settings)" "^  work\.md: \+ $_rg_t4h$"
+rg_reset
+printf '[project]\nstack = none\n\n[records]\nbugs = cited\n' > "$_ra/tools/check.cfg"; rg_stage; out="$(rg_commit --no-verify -m "back to the defaults")"
+
+# 15. The working tree: an unstaged decision line is reported there, and the staged check doesn't see it.
+printf '%s\n' "$_rg_dec2" >> "$_ra/product/decisions.md"
+out="$(rg check --worktree)"; expect_status "check --worktree reports an unstaged decision line" 1 $? "$out"
+out="$(rg check)"; expect_status "and the staged check doesn't see it" 0 $? "$out"
+rg_reset
+
+# 16. Lines are placed by the heading above them in the PRD: a line moved under another heading is a removal and an
+# addition, and a line moved under the same heading is free.
+printf '# PRD\n\n## Capabilities\n\n### Paying\n\nMembers pay by card.\n\n## Open Questions\n\n- Members may pay by invoice.\n- Who sends the reminders?\n' > "$_ra/product/prd.md"
+rg_stage; out="$(rg_commit --no-verify -m "open questions")"
+printf '# PRD\n\n## Capabilities\n\n### Paying\n\nMembers pay by card.\n- Members may pay by invoice.\n\n## Open Questions\n\n- Who sends the reminders?\n' > "$_ra/product/prd.md"
+rg_refused "an open question moved into a flow" "^  product/prd\.md: \+ - Members may pay by invoice\.$" "^  product/prd\.md: - - Members may pay by invoice\.$" \
+  "\(PRD text under .# PRD › ## Capabilities › ### Paying.\)" "\(PRD text under .# PRD › ## Open Questions.\)"
+rg_register "## product/prd.md" "- - Members may pay by invoice." "+ - Members may pay by invoice."
+out="$(rg approve "$rg_id" --hook --word ok --by prompt)"
+out="$(rg check)"; expect_status "  and passes with a summary of the - and the + line" 0 $? "$out"
+out="$(rg withdraw)"
+printf '# PRD\n\n## Capabilities\n\n### Paying\n\nMembers pay by card.\n\n## Open Questions\n\n- Who sends the reminders?\n- Members may pay by invoice.\n' > "$_ra/product/prd.md"
+rg_free "a line moved under the same heading"
+rg_reset
+# The path of headings places a line: two headings of the same name in different sections are different places. A
+# renamed heading changes only its own line; a line moved out of a section that still exists is a move.
+_rg_b2() { printf '# PRD\n\n## Capabilities\n\n### %s\n\nMembers pay by card.\nMembers get a receipt.\n%s\n## Open Questions\n\n### Payments\n\n%s' "$1" "$2" "$3" > "$_ra/product/prd.md"; }
+_rg_b2 Payments "" "- By invoice?$nl"; rg_stage; out="$(rg_commit --no-verify -m "two Payments headings")"
+_rg_b2 Payments "- By invoice?$nl" ""
+rg_refused "a line moved between two headings of the same name" "^  product/prd\.md: \+ - By invoice\?$" "^  product/prd\.md: - - By invoice\?$" \
+  "under .# PRD › ## Capabilities › ### Payments." "under .# PRD › ## Open Questions › ### Payments."
+_rg_b2 "Paying money" "" "- By invoice?$nl"
+rg_refused "a renamed heading" "^  product/prd\.md: \+ ### Paying money$" "^  product/prd\.md: - ### Payments$"
+expect_no_line "  needs only its own two lines, not the lines under it" "Members pay by card|Members get a receipt" "$out"
+printf '# PRD\n\n## Capabilities\n\nMembers get a receipt.\n\n### Payments\n\nMembers pay by card.\n\n## Open Questions\n\n### Payments\n\n- By invoice?\n' > "$_ra/product/prd.md"
+rg_refused "a line moved out of a section that still exists" "^  product/prd\.md: - Members get a receipt\.$" "^  product/prd\.md: \+ Members get a receipt\.$"
+rg_reset
+# A rename in the same commit as a move out of the renamed section still names the moved line; a heading added above
+# existing lines names those lines.
+printf '# PRD\n\n## Capabilities\n\n### Paying\n\nMembers pay by card.\n\n## Open Questions\n\n- By invoice?\n- Who sends reminders?\n' > "$_ra/product/prd.md"
+rg_stage; out="$(rg_commit --no-verify -m "an open question to move")"
+printf '# PRD\n\n## Capabilities\n\n### Paying\n\nMembers pay by card.\n- By invoice?\n\n## Open questions\n\n- Who sends reminders?\n' > "$_ra/product/prd.md"
+rg_refused "a rename with a move out of the renamed section" "^  product/prd\.md: - - By invoice\?$" "^  product/prd\.md: \+ - By invoice\?$" \
+  "^  product/prd\.md: \+ ## Open questions$"
+expect_no_line "  but not the line that stays under the renamed heading" "Who sends reminders" "$out"
+printf '# PRD\n\n## Capabilities\n\n### Paying\n\n#### Cards\n\nMembers pay by card.\n\n## Open Questions\n\n- By invoice?\n- Who sends reminders?\n' > "$_ra/product/prd.md"
+rg_refused "a heading added above existing lines" "^  product/prd\.md: \+ #### Cards$" "^  product/prd\.md: - Members pay by card\.$" \
+  "^  product/prd\.md: \+ Members pay by card\.$"
+rg_reset
+
+# 17. Used by its effect: an approval whose lines were committed without the Approved: line (the commit-msg hook absent)
+# covers nothing more. The same text registered and approved again covers a later commit.
+_rg_hooks="$(git -C "$_ra" rev-parse --absolute-git-dir)/hooks"
+_rg_dec3="- 2026-11-14 · members get a receipt"
+printf '%s\n' "$_rg_dec3" >> "$_ra/product/decisions.md"
+rg_register "## product/decisions.md" "+ $_rg_dec3"; out="$(rg approve "$rg_id" --hook --word ok --by prompt)"; _rg_s="$rg_id"
+mv "$_rg_hooks/commit-msg" "$_rg_hooks/commit-msg.off"
+rg_stage; out="$(rg_commit -m "a decision without the Approved: line")"; expect_status "a commit without the commit-msg hook is made" 0 $? "$out"
+mv "$_rg_hooks/commit-msg.off" "$_rg_hooks/commit-msg"
+printf '%s\n' "$_rg_dec3" >> "$_ra/product/decisions.md"
+rg_refused "the same line again, after its approval's lines were committed" "$_rg_s is already used: its lines are already committed"
+out="$(rg approve "$_rg_s" --hook --word ok --by prompt)"; status=$?
+{ [ "$status" -eq 1 ] && printf '%s' "$out" | grep -q "its lines are already committed"; } \
+  && ok "  and it can't be approved again" || bad "an approval whose lines are committed can't be approved again (exit $status)" "$out"
+rg_reset
+_rg_cfg() { printf '[project]\nstack = none\n\n[records]\nbugs = %s\n' "$1" > "$_ra/tools/check.cfg"; }
+_rg_set() { # _rg_set <from> <to>: registers and approves the change, stages it, and commits it with the Approved: line
+  _rg_cfg "$2"; rg_register "## tools/check.cfg" "- bugs = $1" "+ bugs = $2"
+  out="$(rg approve "$rg_id" --hook --word ok --by prompt)"; rg_stage
+  out="$(rg_commit -m "bugs = $2" -m "$(rg trailer)")"
+}
+_rg_set cited all; expect_status "bugs set to all, with an approval" 0 $? "$out"
+_rg_set all cited; expect_status "  set back, with another" 0 $? "$out"
+_rg_set cited all; expect_status "  and set again with the same text registered and approved again" 0 $? "$out"
+_rg_cfg cited; rg_stage; out="$(rg_commit --no-verify -m "bugs = cited")"
+
+# 18. An approval covers its summary whole, one line each: a commit that applies part of it is refused, naming what's
+# missing, and a line added twice needs two summary lines.
+printf '# PRD\n\n## Capabilities\n\n### Paying\n\nMembers pay by card.\nMembers pay by invoice.\n' > "$_ra/product/prd.md"
+rg_stage; out="$(rg_commit --no-verify -m "two ways to pay")"
+rg_register "## product/prd.md" "- Members pay by invoice." "+ Members pay by bank transfer."
+out="$(rg approve "$rg_id" --hook --word ok --by prompt)"; _rg_s="$rg_id"
+printf 'Members pay by bank transfer.\n' >> "$_ra/product/prd.md"
+rg_refused "a commit that applies only part of a summary" "the commit applies only part of summary $_rg_s" "^  product/prd\.md: - Members pay by invoice\.$"
+out="$(rg withdraw)"; rg_reset
+_rg_dec4="- 2026-11-15 · the same line, twice"
+printf '%s\n%s\n' "$_rg_dec4" "$_rg_dec4" >> "$_ra/product/decisions.md"
+rg_register "## product/decisions.md" "+ $_rg_dec4"; out="$(rg approve "$rg_id" --hook --word ok --by prompt)"
+rg_refused "a line added twice, with one summary line" "^  product/decisions\.md: \+ - 2026-11-15 · the same line, twice$"
+rg_register "## product/decisions.md" "+ $_rg_dec4" "+ $_rg_dec4"; out="$(rg approve "$rg_id" --hook --word ok --by prompt)"
+out="$(rg check)"; expect_status "  and passes with two" 0 $? "$out"
+rg_reset; out="$(rg withdraw)"
+
+# 19. report <since> over a range that holds an approval.
+_rg_since="$(git -C "$_ra" rev-parse HEAD~3)"
+out="$(rg report "$_rg_since")"
+expect_line "report <since> lists the approvals used in the range" "^  [0-9a-f]+ bugs = all: Approved: S[0-9]+ [0-9-]+ \"ok\" [0-9a-f]{12}$" "$out"
+
+# 19b. Overlapping approvals apply whole, the largest first: S1 = {+a, +b} and S2 = {+a} with a commit that adds a and b
+# pass, naming S1 only, and S2 stays open.
+_rg_da="- 2026-11-17 · line a"; _rg_db="- 2026-11-17 · line b"
+printf '%s\n%s\n' "$_rg_da" "$_rg_db" >> "$_ra/product/decisions.md"
+rg_register "## product/decisions.md" "+ $_rg_da" "+ $_rg_db"; out="$(rg approve "$rg_id" --hook --word ok --by prompt)"; _rg_sab="$rg_id"
+rg_register "## product/decisions.md" "+ $_rg_da"; out="$(rg approve "$rg_id" --hook --word ok --by prompt)"; _rg_sa="$rg_id"
+rg_stage; out="$(rg check)"; expect_status "overlapping approvals: the larger one applies whole and the commit passes" 0 $? "$out"
+out="$(rg trailer)"
+expect_line "  the trailer names the larger one" "^Approved: $_rg_sab " "$out"
+expect_no_line "  and not the smaller one" "^Approved: $_rg_sa " "$out"
+out="$(rg status)"; expect_line "  the smaller one stays open" "^$_rg_sa [0-9a-f]{12} approved " "$out"
+out="$(rg_commit -m "lines a and b" -m "$(rg trailer)")"; expect_status "  and the commit is made" 0 $? "$out"
+out="$(rg withdraw)"
+
+# 19c. Used only through the Approved: line: a summary whose + line is already at HEAD (a duplicate decision line) is
+# registered with effect=0, so committed lines can't show it used. It covers its commit, and once that commit names it,
+# the same line again is refused as already used in commit.
+printf '%s\n' "$_rg_da" >> "$_ra/product/decisions.md"
+rg_register "## product/decisions.md" "+ $_rg_da"; _rg_s="$rg_id"
+grep -qx 'effect=0' "$_ra/.satt/state/records/$_rg_s.meta" && ok "a summary whose lines are already at HEAD is registered with effect=0" \
+  || bad "a summary whose lines are already at HEAD is registered with effect=0" "$(cat "$_ra/.satt/state/records/$_rg_s.meta")"
+out="$(rg approve "$_rg_s" --hook --word ok --by prompt)"
+rg_stage; out="$(rg check)"; expect_status "  it covers the duplicate line though the line is already at HEAD" 0 $? "$out"
+out="$(rg_commit -m "line a again" -m "$(rg trailer)")"; expect_status "  and the commit naming it is made" 0 $? "$out"
+printf '%s\n' "$_rg_da" >> "$_ra/product/decisions.md"
+rg_refused "the line a third time, once the commit named the approval" "$_rg_s is already used in commit [0-9a-f]+"
+rg_reset
+
+# 20. A deleted tools/records.sh: refused while the install manifest lists it, not judged for an app installed before.
+printf 'abc123\ttools/records.sh\n' > "$_ra/.satt/manifest"
+git -C "$_ra" rm -q tools/records.sh
+out="$(rg_commit -m "no gate")"; status=$?
+{ [ "$status" -eq 1 ] && printf '%s' "$out" | grep -q "git checkout HEAD -- tools/records.sh"; } \
+  && ok "a commit that deletes tools/records.sh is refused, and says how to restore it" || bad "a commit that deletes tools/records.sh is refused (exit $status)" "$out"
+printf 'x\n' > "$work/records-msg"
+out="$(cd "$_ra" && bash .githooks/commit-msg "$work/records-msg" 2>&1)"; expect_status "  and so does the commit-msg hook" 1 $? "$out"
+rm -f "$_ra/.satt/manifest"
+out="$(cd "$_ra" && bash .githooks/commit-msg "$work/records-msg" 2>&1)"; expect_status "  without the manifest line, nothing is judged" 0 $? "$out"
+git -C "$_ra" reset -q HEAD -- tools/records.sh; git -C "$_ra" checkout -q -- tools/records.sh
+
+# 21. A merge: the lines a parent already has pass; a line added during the open merge that neither parent has is
+# refused, passes with an approval, and the merge commit names it.
+git -C "$_ra" branch side
+git -C "$_ra" checkout -q side && printf '%s\n' "$_rg_dec2" >> "$_ra/product/decisions.md" && rg_stage \
+  && out="$(rg_commit --no-verify -m "a decision on a branch")" && git -C "$_ra" checkout -q main
+printf 'more\n' >> "$_ra/README.md"; rg_stage; out="$(rg_commit -m "a readme line")"
+git -C "$_ra" merge -q --no-commit --no-ff side >/dev/null 2>&1
+out="$(rg check)"; expect_status "a merge that brings a parent's committed decision line passes" 0 $? "$out"
+_rg_dec5="- 2026-11-16 · a line added during the merge"
+printf '%s\n' "$_rg_dec5" >> "$_ra/product/decisions.md"
+rg_refused "a line added during an open merge that neither parent has" "^  product/decisions\.md: \+ - 2026-11-16 · a line added during the merge$"
+expect_no_line "  but not the line the merge brings" "a second decision" "$out"
+rg_register "## product/decisions.md" "+ $_rg_dec5"; out="$(rg approve "$rg_id" --hook --word ok --by prompt)"
+out="$(rg check)"; expect_status "  and passes with an approval" 0 $? "$out"
+out="$(rg_commit -m "merge side")"; expect_status "  and the merge commit must name the approval" 1 $? "$out"
+out="$(rg_commit -m "merge side" -m "$(rg trailer)")"; expect_status "the merge commit that names it is made" 0 $? "$out"
+# A parent that never had a line isn't one that removed it: a decision main added after the fork, deleted during the
+# merge, is refused; so is a line main removed that the branch still has, put back by hand.
+_rg_fork() { # _rg_fork <branch>: a branch from main with one commit of its own (a readme line)
+  git -C "$_ra" branch "$1" && git -C "$_ra" checkout -q "$1" && printf '%s\n' "$1" >> "$_ra/README.md" && rg_stage \
+    && out="$(rg_commit --no-verify -m "a readme line on $1")" && git -C "$_ra" checkout -q main
+}
+_rg_dec7="- 2026-11-18 · decision seven"
+_rg_fork fork7
+printf '%s\n' "$_rg_dec7" >> "$_ra/product/decisions.md"; rg_stage; out="$(rg_commit --no-verify -m "decision seven")"
+git -C "$_ra" merge -q --no-commit --no-ff fork7 >/dev/null 2>&1
+grep -vxF -- "$_rg_dec7" "$_ra/product/decisions.md" > "$work/records-dec" && cp "$work/records-dec" "$_ra/product/decisions.md"
+rg_refused "a merge that deletes a line main added after the fork" "^  product/decisions\.md: - - 2026-11-18 · decision seven$"
+git -C "$_ra" merge --abort
+_rg_fork fork8
+grep -vxF -- "$_rg_dec7" "$_ra/product/decisions.md" > "$work/records-dec" && cp "$work/records-dec" "$_ra/product/decisions.md"
+rg_stage; out="$(rg_commit --no-verify -m "decision seven removed")"
+git -C "$_ra" merge -q --no-commit --no-ff fork8 >/dev/null 2>&1
+printf '%s\n' "$_rg_dec7" >> "$_ra/product/decisions.md"
+rg_refused "a merge that puts back by hand a line main removed and the branch still has" "^  product/decisions\.md: \+ - 2026-11-18 · decision seven$"
+git -C "$_ra" merge --abort
+# A merge git merge completes itself (only commit-msg runs) with a branch's committed record lines is made, with no
+# Approved: line asked for; so is one of two branches at once.
+git -C "$_ra" branch fork9 && git -C "$_ra" checkout -q fork9 && printf '%s\n' "- 2026-11-19 · on fork9" >> "$_ra/product/decisions.md" \
+  && rg_stage && out="$(rg_commit --no-verify -m "a decision on fork9")" && git -C "$_ra" checkout -q main
+printf 'main\n' >> "$_ra/README.md"; rg_stage; out="$(rg_commit --no-verify -m "a readme line on main")"
+out="$(cd "$_ra" && git_q merge -q --no-edit fork9 2>&1)"; expect_status "a merge git merge completes, carrying a branch's decision line" 0 $? "$out"
+git -C "$_ra" branch fork10a && git -C "$_ra" checkout -q fork10a && printf '%s\n' "- 2026-11-20 · on fork10a" >> "$_ra/product/decisions.md" \
+  && rg_stage && out="$(rg_commit --no-verify -m "a decision on fork10a")" && git -C "$_ra" checkout -q main
+git -C "$_ra" branch fork10b && git -C "$_ra" checkout -q fork10b && printf 'Members pay by voucher.\n' >> "$_ra/product/prd.md" \
+  && rg_stage && out="$(rg_commit --no-verify -m "PRD text on fork10b")" && git -C "$_ra" checkout -q main
+printf 'main again\n' >> "$_ra/README.md"; rg_stage; out="$(rg_commit --no-verify -m "another readme line on main")"
+out="$(cd "$_ra" && git_q merge -q --no-edit fork10a fork10b 2>&1)"; expect_status "a merge of two branches at once, each with committed record lines" 0 $? "$out"
+# What a branch brought is compared by file, sign and text: a line it added under a heading main renamed passes. A
+# removed item is compared by its ID: a todo item the branch removed, which main moved to in-progress, passes removed.
+printf '# PRD\n\n## Capabilities\n\n### Paying\n\nMembers pay by card.\n' > "$_ra/product/prd.md"; rg_stage; out="$(rg_commit --no-verify -m "the PRD")"
+git -C "$_ra" branch fork11 && git -C "$_ra" checkout -q fork11 && printf 'Members pay by cheque.\n' >> "$_ra/product/prd.md" \
+  && rg_stage && out="$(rg_commit --no-verify -m "cheques on fork11")" && git -C "$_ra" checkout -q main
+printf '# PRD\n\n## Capabilities\n\n### Payments\n\nMembers pay by card.\n' > "$_ra/product/prd.md"; rg_stage; out="$(rg_commit --no-verify -m "Paying renamed")"
+git -C "$_ra" merge -q --no-commit --no-ff fork11 >/dev/null 2>&1
+printf '# PRD\n\n## Capabilities\n\n### Payments\n\nMembers pay by card.\nMembers pay by cheque.\n' > "$_ra/product/prd.md"
+rg_free "a merge: a line the branch added under a heading main renamed"
+git -C "$_ra" merge --abort
+_rg_t30() { printf '### T30 · Receipts · %s · S · agent\n- Done when: a receipt is sent (test)' "$1"; }
+_rg_tasks "T31 · B1 · R1" "$_rg_t1" "$_rg_t2" "$_rg_t3" "$(_rg_t30 todo)"; rg_stage; out="$(rg_commit --no-verify -m "T30")"
+git -C "$_ra" branch fork12 && git -C "$_ra" checkout -q fork12 && _rg_tasks "T31 · B1 · R1" "$_rg_t1" "$_rg_t2" "$_rg_t3" \
+  && rg_stage && out="$(rg_commit --no-verify -m "T30 removed on fork12")" && git -C "$_ra" checkout -q main
+_rg_tasks "T31 · B1 · R1" "$_rg_t1" "$_rg_t2" "$_rg_t3" "$(_rg_t30 "in-progress 2026-11-20")"; rg_stage; out="$(rg_commit --no-verify -m "T30 claimed")"
+git -C "$_ra" merge -q --no-commit --no-ff fork12 >/dev/null 2>&1
+_rg_tasks "T31 · B1 · R1" "$_rg_t1" "$_rg_t2" "$_rg_t3"
+rg_free "a merge: a todo item the branch removed, which main moved to in-progress"
+git -C "$_ra" merge --abort; git -C "$_ra" reset -q --hard
+_rg_pw="$work/records-app-proto-try"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$_ra/tools/check.sh"   # its secrets scan is the only gate in a prototype, so main has it
+rg_stage; out="$(rg_commit -m "a stand-in check")"
+git -C "$_ra" worktree add -q -b proto/try "$_rg_pw" main >/dev/null 2>&1 && printf '# Prototype: try\n' > "$_rg_pw/PROTOTYPE.md"
+printf '%s\n' "- 2026-11-13 · tried in a prototype" >> "$_rg_pw/product/decisions.md"
+out="$(cd "$_rg_pw" && git add product/decisions.md && git_q commit -qm "a prototype's decision" 2>&1)"
+expect_status "a prototype's commit isn't judged" 0 $? "$out"
+_rg_new="$work/records-new"; mkdir -p "$_rg_new/tools" && (cd "$_rg_new" && git init -q) && cp "$src/framework/tools/records.sh" "$_rg_new/tools/"
+printf '# Decisions\n- a line\n' > "$_rg_new/decisions.md"
+out="$(cd "$_rg_new" && bash tools/records.sh check 2>&1)"; expect_status "a repository with no commit has nothing to judge" 0 $? "$out"
+
+# 22. The stories and tools/check.cfg added after the gate are judged against an empty file, and settings and paths
+# written another way still guard.
+_rl="$work/records-later"; new_repo "$_rl"; mkdir -p "$_rl/tools" "$_rl/product"
+cp "$src/framework/tools/records.sh" "$_rl/tools/"
+printf '.satt/state/\n' > "$_rl/.gitignore"
+printf '# PRD\n\n## Core\n\nPay by card.\n' > "$_rl/product/prd.md"
+printf '# Decisions\n\n- a\n' > "$_rl/product/decisions.md"
+(cd "$_rl" && git add -A && git_q commit -qm "gate, no stories or settings") >/dev/null 2>&1
+rl() { cd "$_rl" && git add -A && bash tools/records.sh check 2>&1; }   # always called in $(...)
+rl_commit() { (cd "$_rl" && git add -A && git_q commit -q --no-verify -m "$1") >/dev/null 2>&1; }
+rl_back() { git -C "$_rl" reset -q --hard; git -C "$_rl" clean -qfd; }
+rl_stories() { mkdir -p "$_rl/product"; printf '# User stories\n\n**Next ID:** US-2 · **Last validated:** never\n\n| ID | Story | Confirmed |\n|---|---|---|\n| US-1 | As a member I pay. | %s |\n' "$1" > "$_rl/product/user-stories.md"; }
+rl_cfg() { mkdir -p "$_rl/tools"; printf "$1" > "$_rl/tools/check.cfg"; }
+rl_stories unconfirmed; out="$(rl)"; expect_status "a stories file added later, unconfirmed and never validated, is free" 0 $? "$out"
+rl_stories 2026-11-01; out="$(rl)"; expect_status "  with a confirmed story it is refused" 1 $? "$out"
+expect_line "  naming the story" "^  product/user-stories\.md: \+ \| US-1 " "$out"
+rl_back
+cp "$src/project/tools/check.cfg" "$_rl/tools/check.cfg"; out="$(rl)"; expect_status "the seed's tools/check.cfg added later is free" 0 $? "$out"
+rl_cfg '[records]\nbugs = all\n'; out="$(rl)"; expect_status "  one with bugs = all is refused" 1 $? "$out"
+expect_line "  naming the setting" "^  tools/check\.cfg: \+ bugs = all$" "$out"
+rl_cfg '[deploy]\ndev-apps = func-orders-dev\n'; out="$(rl)"; expect_status "  and so is one that lets a deploy go without asking" 1 $? "$out"
+rl_cfg '[records]\nbugs = cited\n'; rl_commit "settings"
+rm "$_rl/tools/check.cfg"; out="$(rl)"; expect_status "removing a tools/check.cfg with settings is refused" 1 $? "$out"
+rl_commit "no settings"
+rl_cfg '[records]\nbugs = all\n\n[approval]\nwords = sure\n'; out="$(rl)"; expect_status "  and so is adding it back with other ones" 1 $? "$out"
+expect_line "  naming the approval words" "^  tools/check\.cfg: \+ words = sure$" "$out"
+git -C "$_rl" rm -q --cached tools/records.sh; (cd "$_rl" && git reset -q -- tools/check.cfg && git_q commit -q --no-verify -m "without the script") >/dev/null 2>&1
+out="$(cd "$_rl" && git add tools/check.cfg && bash tools/records.sh check 2>&1)"
+expect_status "  also after a commit that leaves tools/records.sh out" 1 $? "$out"
+rl_back; mkdir -p "$_rl/tools"; cp "$src/framework/tools/records.sh" "$_rl/tools/"; rl_commit "the script again"
+# A form feed or a vertical tab around a section header or a key doesn't hide it from the judge.
+rl_cfg '[tests]\nfast = all\n'; rl_commit "no records section"
+for _rl_c in '\f[records]\nbugs = all\n' '\v[records]\v\n\fbugs = all\n'; do
+  rl_cfg "$_rl_c"; out="$(rl)"; expect_status "refused: a section header behind $_rl_c" 1 $? "$out"
+done
+rl_back
+# . and .. in a configured path name the same file; a path that leaves the project leaves the default guarded.
+for _rl_p in 'product/./prd.md' './product//prd.md' 'product/../product/prd.md' '../elsewhere.md' 'product/../../prd.md' '/tmp/prd.md' 'C:/x/prd.md'; do
+  rl_cfg "[records]\nprd = $_rl_p\n"; rl_commit "prd at $_rl_p"
+  printf 'More.\n' >> "$_rl/product/prd.md"; out="$(rl)"; expect_status "refused: a PRD line with prd = $_rl_p" 1 $? "$out"
+  expect_line "  naming the PRD" "^  product/prd\.md: \+ More\.$" "$out"
+  case "$_rl_p" in ../*|*/../../*|/*|C:*) expect_line "  and says the path isn't used" "outside the project, which isn't used.*prd = " "$out" ;; esac
+  out="$(. "$src/framework/.claude/hooks/record-paths.sh"; rp_cfg "$_rl/tools/check.cfg" t_; printf '%s' "$t_prd")"
+  expect_line "  and the file guard reads it the same" "^product/prd\.md$" "$out"
+  rl_back
+done
+printf '\f[records]\f\n\vprd =\fdocs/prd.md\v\n' > "$work/records-ff.cfg"
+out="$(. "$src/framework/.claude/hooks/record-paths.sh"; rp_cfg "$work/records-ff.cfg" t_; printf '%s' "$t_prd")"
+expect_line "the file guard reads a setting between form feeds and vertical tabs" "^docs/prd\.md$" "$out"
+# The PRD, the decisions and TASKS.md are judged the same way: one added after the gate, or removed and added back.
+rl_back; rm -f "$_rl/product/decisions.md"
+rl_commit "no decisions"; printf '# Decisions\n\n- sneaked in\n' > "$_rl/product/decisions.md"
+out="$(rl)"; expect_status "a decisions file removed and added back is judged" 1 $? "$out"
+expect_line "  naming its line" "^  product/decisions\.md: \+ - sneaked in$" "$out"
+rl_back; rm -f "$_rl/product/prd.md"; rl_commit "no PRD"; mkdir -p "$_rl/product"; printf '# PRD\n\nPay by invoice.\n' > "$_rl/product/prd.md"
+out="$(cd "$_rl" && bash tools/records.sh check --worktree 2>&1)"; expect_status "  and so is a PRD, before git tracks it" 1 $? "$out"
+expect_line "  naming its line" "^  product/prd\.md: \+ Pay by invoice\.$" "$out"
+out="$(rl)"; expect_status "  and once it is staged" 1 $? "$out"
+expect_line "  naming its line" "^  product/prd\.md: \+ Pay by invoice\.$" "$out"
+rl_back; printf '# Tasks\n\n### T1 · An idea · proposed · S · agent\n- Done when: it works (test)\n' > "$_rl/TASKS.md"
+out="$(rl)"; expect_status "a TASKS.md with only a proposed item added after the gate is free" 0 $? "$out"
+printf '# Tasks\n\n### T1 · Pay twice · todo · S · agent\n- Done when: it works (test)\n' > "$_rl/TASKS.md"
+out="$(rl)"; expect_status "  one with a todo item is refused" 1 $? "$out"
+expect_line "  naming the item" "^  TASKS\.md: \+ ### T1 · Pay twice · todo · S · agent$" "$out"
+rl_back
+# A first install, or an upgrade from a version without the gate, adds both files freely.
+_rl2="$work/records-first"; new_repo "$_rl2"; printf 'x\n' > "$_rl2/README.md"; (cd "$_rl2" && git add -A && git_q commit -qm one) >/dev/null 2>&1
+mkdir -p "$_rl2/tools" "$_rl2/product"; cp "$src/framework/tools/records.sh" "$_rl2/tools/"
+printf '[records]\nbugs = all\n' > "$_rl2/tools/check.cfg"; cp "$_ra/product/user-stories.md" "$_rl2/product/user-stories.md"
+out="$(cd "$_rl2" && git add -A && bash tools/records.sh check 2>&1)"
+expect_status "an install that adds settings and confirmed stories is free" 0 $? "$out"
+printf '# Decisions\n\n- a decision\n' > "$_rl2/product/decisions.md"; printf '# PRD\n\nPay by card.\n' > "$_rl2/product/prd.md"
+printf '# Tasks\n\n### T1 · Pay · todo · S · agent\n' > "$_rl2/TASKS.md"
+out="$(cd "$_rl2" && git add -A && bash tools/records.sh check 2>&1)"
+expect_status "  and so are the PRD, the decisions and the items it adds" 0 $? "$out"
+
+# 23. The ADRs in adr/: a proposed one is a draft, free to write, change and delete; one that is accepted, rejected,
+# superseded or without a status is the human's, so each of its lines needs an approval.
+_rd="$work/records-adr"; new_repo "$_rd"; mkdir -p "$_rd/tools" "$_rd/product" "$_rd/adr" "$_rd/.satt/state"
+cp "$src/framework/tools/records.sh" "$_rd/tools/"
+printf '.satt/state/\n' > "$_rd/.gitignore"
+printf '# Decisions\n\n- a\n' > "$_rd/product/decisions.md"
+_rd_adr() { # _rd_adr <number> <status> [a decision line]: that ADR with that status
+  printf '# ADR-%s: One database per tenant\n\n- **Status:** %s\n\n## Decision\n\n%s\n' "$1" "$2" "${3:-One database per tenant.}" > "$_rd/adr/ADR-$1-data.md"
+}
+_rd_adr 1 accepted; _rd_adr 2 proposed
+(cd "$_rd" && git add -A && git_q commit -qm "the records") >/dev/null 2>&1
+rd() { cd "$_rd" && git add -A && bash tools/records.sh check 2>&1; }   # always called in $(...)
+rd_back() { git -C "$_rd" reset -q --hard; git -C "$_rd" clean -qfd -e .satt; }
+rd_refused() { # rd_refused <what> <extended regex>...: the check refuses the working tree, with a line for each
+  local what="$1" re; shift
+  out="$(rd)"; expect_status "refused: $what" 1 $? "$out"
+  for re in "$@"; do expect_line "  naming $re" "$re" "$out"; done
+}
+rd_free() { out="$(rd)"; expect_status "free: $1" 0 $? "$out"; }
+_rd_adr 2 proposed "One schema per tenant."; _rd_adr 3 proposed; rd_free "a changed draft and a new one, both proposed"
+rm "$_rd/adr/ADR-2-data.md"; rd_free "a deleted draft"
+rd_back
+_rd_adr 1 accepted "One schema per tenant."
+rd_refused "a changed decision in an accepted ADR" "^  adr/ADR-1-data\.md: \+ One schema per tenant\.$" "^  adr/ADR-1-data\.md: - One database per tenant\.$"
+_rd_adr 1 proposed
+rd_refused "an accepted ADR set back to proposed" "^  adr/ADR-1-data\.md: \+ - \*\*Status:\*\* proposed$" "^  adr/ADR-1-data\.md: - - \*\*Status:\*\* accepted$"
+_rd_adr 1 "superseded by ADR-2"
+rd_refused "an accepted ADR superseded" "^  adr/ADR-1-data\.md: \+ - \*\*Status:\*\* superseded by ADR-2$"
+rd_back
+rm "$_rd/adr/ADR-1-data.md"
+rd_refused "a deleted accepted ADR" "^  adr/ADR-1-data\.md: - One database per tenant\.$"
+rd_back
+git -C "$_rd" mv adr/ADR-1-data.md adr/old-1-data.md
+rd_refused "an accepted ADR renamed out of the ADRs" "^  adr/ADR-1-data\.md: - One database per tenant\.$"
+rd_back
+_rd_adr 2 accepted
+rd_refused "a draft accepted: every line of it, since a draft's lines were never approved" "^  adr/ADR-2-data\.md: \+ - \*\*Status:\*\* accepted$" \
+  "^  adr/ADR-2-data\.md: \+ One database per tenant\.$"
+_rd_adr 2 rejected; rd_refused "a draft rejected" "^  adr/ADR-2-data\.md: \+ - \*\*Status:\*\* rejected$"
+rd_back
+_rd_adr 4 accepted; rd_refused "a new ADR that is already accepted" "^  adr/ADR-4-data\.md: \+ - \*\*Status:\*\* accepted$"
+printf '# ADR-4: No status\n\nOne database.\n' > "$_rd/adr/ADR-4-data.md"; rd_refused "a new ADR with no status" "^  adr/ADR-4-data\.md: \+ One database\.$"
+printf '# ADR-4: Two\n\n- **Status:** proposed\n- Status: accepted\n' > "$_rd/adr/ADR-4-data.md"
+rd_refused "a new ADR with a proposed and an accepted status" "^  adr/ADR-4-data\.md: \+ - Status: accepted$"
+rd_back
+printf 'About the ADRs.\n' > "$_rd/adr/README.md"; rd_free "another file in adr/"
+rd_back
+# Accepted with the human's approval of its lines, and committed; and the working tree is read with its untracked files.
+_rd_adr 2 accepted
+printf '## adr/ADR-2-data.md\n' > "$_rd/.satt/state/summary.txt"
+while IFS= read -r _rd_l; do [ -z "$_rd_l" ] || printf '+ %s\n' "$_rd_l"; done < "$_rd/adr/ADR-2-data.md" >> "$_rd/.satt/state/summary.txt"
+out="$(cd "$_rd" && bash tools/records.sh summary .satt/state/summary.txt 2>&1)"; expect_status "a summary takes an ADR's lines" 0 $? "$out"
+out="$(cd "$_rd" && bash tools/records.sh open adr/ADR-2-data.md 2>&1)"; expect_status "  which opens nothing before its approval" 1 $? "$out"
+out="$(cd "$_rd" && bash tools/records.sh approve S1 --hook --word ok --by prompt 2>&1)"
+out="$(cd "$_rd" && bash tools/records.sh open adr/ADR-2-data.md 2>&1)"; expect_status "  and opens the ADR once approved" 0 $? "$out"
+out="$(rd)"; expect_status "an ADR accepted with the approval of its lines passes" 0 $? "$out"
+rd_back
+_rd_adr 5 accepted
+out="$(cd "$_rd" && bash tools/records.sh check --worktree 2>&1)"; expect_status "check --worktree reports a new accepted ADR git doesn't track yet" 1 $? "$out"
+rd_back
+# Names in another case, a file below adr/, and CRLF line endings.
+printf '# ADR-6: Lower\n\n- Status: accepted\n' > "$_rd/adr/adr-6-lower.MD"
+rd_refused "a new accepted ADR named adr-6-lower.MD" "^  adr/adr-6-lower\.MD: \+ - Status: accepted$"
+rd_back
+mkdir -p "$_rd/adr/notes"; printf '# ADR-7: Below\n\n- Status: accepted\n' > "$_rd/adr/notes/ADR-7-below.md"
+rd_free "a file in a folder below adr/, which holds no ADR"
+rd_back
+printf '# ADR-8: CRLF\r\n\r\n- **Status:** proposed\r\n\r\nA queue.\r\n' > "$_rd/adr/ADR-8-crlf.md"; rd_free "a proposed ADR with CRLF line endings"
+printf '# ADR-8: CRLF\r\n\r\n- **Status:** accepted\r\n\r\nA queue.\r\n' > "$_rd/adr/ADR-8-crlf.md"
+rd_refused "  an accepted one" "^  adr/ADR-8-crlf\.md: \+ - \*\*Status:\*\* accepted$" "^  adr/ADR-8-crlf\.md: \+ A queue\.$"
+rd_back
+while IFS= read -r _rd_l; do printf '%s\r\n' "$_rd_l"; done < "$_rd/adr/ADR-1-data.md" > "$work/records-crlf" && cp "$work/records-crlf" "$_rd/adr/ADR-1-data.md"
+rd_free "an accepted ADR whose line endings alone changed"
+# Its CRs once made the gate count the file short and read the next one as a part of it.
+printf -- '- sneaked in\n' >> "$_rd/product/decisions.md"; printf '; x\r\n; y\r\n; z\r\n[project]\r\nstack = none\r\n' > "$_rd/tools/check.cfg"
+rd_refused "  and a decision beside CRLF files" "^  product/decisions\.md: \+ - sneaked in$"
+expect_no_line "  naming no line of another file" "^  (adr/|tools/)" "$out"
+rd_back
+
+# 24. Merges git completes by itself, which run commit-msg and no pre-commit hook. A branch from before ADR-2 was accepted
+# edits it while it is proposed there, which is free; merged into the main that accepted it, the line needs an approval.
+mkdir -p "$_rd/.githooks" && cp "$src/framework/.githooks/pre-commit" "$src/framework/.githooks/commit-msg" "$_rd/.githooks/"
+for _rd_h in pre-commit commit-msg; do printf '#!/usr/bin/env bash\nexec bash .githooks/%s "$@"\n' "$_rd_h" > "$_rd/.git/hooks/$_rd_h"; chmod +x "$_rd/.git/hooks/$_rd_h"; done
+rd_commit() { (cd "$_rd" && git add -A && git_q commit -q --no-verify -m "$1") >/dev/null 2>&1; }
+rd_merge() { cd "$_rd" && git_q merge --no-edit "$@" 2>&1; }   # always called in $(...)
+printf '# ADR-2: Data\n\n- **Status:** proposed\n\n## Context\n\na\n\nb\n\nc\n\n## Decision\n\nOne queue.\n' > "$_rd/adr/ADR-2-data.md"
+printf '# Tasks\n\n### T1 · An idea · proposed · S · agent\n- Touches: a\n- Note: x\n- PRD: none\n- Source: y\n- Done when: it works (test)\n' > "$_rd/TASKS.md"
+rd_commit "a draft and a proposed item"
+_rd_main="$(git -C "$_rd" symbolic-ref --short HEAD)"
+git -C "$_rd" branch exc; git -C "$_rd" branch item; git -C "$_rd" branch plain; git -C "$_rd" branch accepts
+git -C "$_rd" checkout -q exc; printf -- '- Exception: layers src/**\n' >> "$_rd/adr/ADR-2-data.md"
+out="$(cd "$_rd" && git add -A && git_q commit -q -m "an exception in the draft" 2>&1)"; expect_status "an exception added on a branch where the ADR is proposed is free" 0 $? "$out"
+git -C "$_rd" checkout -q item; sed 's/it works/it works, whatever it takes/' "$_rd/TASKS.md" > "$work/records-t" && cp "$work/records-t" "$_rd/TASKS.md"; rd_commit "the idea's outcome"
+git -C "$_rd" checkout -q plain; printf 'x\n' > "$_rd/README2.md"; rd_commit "a readme"
+git -C "$_rd" checkout -q accepts; _rd_adr 9 accepted; rd_commit "ADR-9, approved on its branch"
+git -C "$_rd" checkout -q "$_rd_main"
+sed 's/proposed/accepted/' "$_rd/adr/ADR-2-data.md" > "$work/records-t" && cp "$work/records-t" "$_rd/adr/ADR-2-data.md"
+sed 's/proposed/todo/' "$_rd/TASKS.md" > "$work/records-t" && cp "$work/records-t" "$_rd/TASKS.md"
+rd_commit "ADR-2 accepted, T1 approved"
+out="$(rd_merge exc)"; expect_status "a merge git completes that changes an ADR accepted here is refused" 1 $? "$out"
+expect_line "  naming the line" "^  adr/ADR-2-data\.md: \+ - Exception: layers src/\*\*$" "$out"
+expect_line "  and saying the merge is still open" "the merge is still open" "$out"
+[ -e "$_rd/.git/MERGE_HEAD" ] && ok "  and it is, with nothing committed" || bad "  and it is, with nothing committed" "$(git -C "$_rd" log --oneline -2)"
+printf '## adr/ADR-2-data.md\n+ - Exception: layers src/**\n' > "$_rd/.satt/state/summary.txt"
+out="$(cd "$_rd" && bash tools/records.sh summary .satt/state/summary.txt 2>&1)"; _rd_s="${out#records: summary }"; _rd_s="${_rd_s%% *}"
+out="$(cd "$_rd" && bash tools/records.sh approve "$_rd_s" --hook --word ok --by prompt 2>&1)"
+out="$(cd "$_rd" && git_q commit -q -m "merge exc" -m "$(bash tools/records.sh trailer)" 2>&1)"; expect_status "  with the line approved, git commit finishes it" 0 $? "$out"
+out="$(rd_merge item)"; expect_status "a merge that changes the outcome of an item approved here is refused" 1 $? "$out"
+expect_line "  naming the outcome" "^  TASKS\.md: \+ - Done when: it works, whatever it takes \(test\)$" "$out"
+git -C "$_rd" merge --abort
+out="$(rd_merge plain)"; expect_status "a merge that touches no record is made" 0 $? "$out"
+out="$(rd_merge accepts)"; expect_status "  and so is one that brings an ADR accepted on its branch" 0 $? "$out"
+
+# --- approval hooks -------------------------------------------------------------------------------
+echo "approval hooks"
+# The Claude Code hooks that record the human's approval and guard the records (T372), driven
+# with the JSON Claude Code sends, in a scratch app with records.sh, the git hooks and the .claude hooks. tools/records.sh
+# there logs each run (to tell that a hook started none) and then runs the real one, tools/records-real.sh.
+_ap_gl="$work/approvals-gl"; mkdir -p "$_ap_gl"
+printf '#!/usr/bin/env bash\ncase "$1" in version) printf "v8.18.0\\n";; esac; exit 0\n' > "$_ap_gl/gitleaks"
+chmod +x "$_ap_gl/gitleaks"
+PATH="$_ap_gl:$PATH"
+_ap="$work/approvals-app"; _ap_log="$work/approvals-calls"; : > "$_ap_log"
+new_repo "$_ap"
+mkdir -p "$_ap/tools" "$_ap/.githooks" "$_ap/product" "$_ap/.claude" "$_ap/src" "$_ap/.satt/state"
+cp "$src/framework/tools/prototype.sh" "$src/framework/tools/cfg.sh" "$src/framework/tools/setup-clone.sh" "$_ap/tools/"
+cp "$src/framework/tools/records.sh" "$_ap/tools/records-real.sh"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\nexec bash "${0%%/*}/records-real.sh" "$@"\n' "$_ap_log" > "$_ap/tools/records.sh"
+cp "$src/framework/.githooks/pre-commit" "$src/framework/.githooks/commit-msg" "$_ap/.githooks/"
+cp -R "$src/framework/.claude/hooks" "$_ap/.claude/hooks"
+cp "$src/project/tools/check.cfg" "$_ap/tools/check.cfg"
+printf '.satt/state/\n' > "$_ap/.gitignore"
+printf '# PRD\n\n## Capabilities\n\n### Paying\n\nMembers pay by card.\n' > "$_ap/product/prd.md"
+printf "# Decisions\n\n- 2026-11-01 · members sign in by email · the director's call\n" > "$_ap/product/decisions.md"
+printf '# Tasks\n\n**Next IDs:** T2 · B1 · R1\n\n## Queue\n\n### T1 · Members pay by card · done · S · agent\n- Done when: a card payment is saved (test)\n' > "$_ap/TASKS.md"
+printf 'export const x = 1;\n' > "$_ap/src/app.ts"
+(cd "$_ap" && git branch -M main && git add -A && git_q commit -qm "the records") >/dev/null 2>&1
+out="$(cd "$_ap" && bash tools/setup-clone.sh 2>&1)"
+_ap_rs="$_ap/.satt/state/records"
+_ap_dec2="- 2026-11-11 · members can pay by invoice · the director's call"
+_ap_dec3="- 2026-11-11 · invoices are due in 30 days · the director's call"
+
+ap_hook() { # ap_hook <hook> <mode> <JSON>: runs the hook as Claude Code does; sets out (stdout and stderr), ap_out (stdout) and st
+  local f="$work/approvals-err"
+  ap_out="$(printf '%s' "$3" | OSTYPE="${AP_OSTYPE:-$OSTYPE}" CLAUDE_PROJECT_DIR="${AP_ROOT:-$_ap}" bash "$_ap/.claude/hooks/$1" $2 2>"$f")"; st=$?
+  out="$ap_out$(cat "$f")"
+}
+ap_prompt() { # ap_prompt <session> <prompt as a JSON string body>
+  ap_hook record-approval.sh prompt "{\"session_id\":\"$1\",\"transcript_path\":\"/t/$1.jsonl\",\"cwd\":\"/t\",\"prompt_id\":\"p1\",\"permission_mode\":\"default\",\"hook_event_name\":\"UserPromptSubmit\",\"prompt\":\"$2\"}"
+}
+ap_dialog() { # ap_dialog <session> <answers, a JSON object> [extra fields]
+  ap_hook record-approval.sh dialog "{\"session_id\":\"$1\",\"hook_event_name\":\"PostToolUse\",${3:-}\"tool_name\":\"AskUserQuestion\",\"tool_input\":{\"questions\":[],\"answers\":$2},\"tool_response\":{\"questions\":[],\"answers\":$2}}"
+}
+ap_out_tool() { # ap_out_tool <session> <tool> <tool_input JSON>
+  ap_hook record-approval.sh outgoing "{\"session_id\":\"$1\",\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"$2\",\"tool_input\":$3}"
+}
+ap_stop() { # ap_stop <session> <session_crons JSON array>
+  ap_hook record-approval.sh stop "{\"session_id\":\"$1\",\"transcript_path\":\"/t\",\"hook_event_name\":\"Stop\",\"stop_hook_active\":false,\"last_assistant_message\":\"Done. \\\"prompt\\\": \\\"ok\\\"\",\"session_crons\":$2}"
+}
+ap_watch() { # ap_watch <session> <tool> [agent id] [file_path] [command] [its stdout, JSON-escaped]: record-watch.sh after a tool call
+  local ag="" ti="{\"command\":\"${5:-ls}\"}" tr="{\"stdout\":\"${6:-}\",\"stderr\":\"\",\"interrupted\":false}"
+  [ -n "${3:-}" ] && ag="\"agent_id\":\"$3\",\"agent_type\":\"builder\","
+  [ -n "${4:-}" ] && { ti="{\"file_path\":\"$4\",\"content\":\"x\"}"; tr="{}"; }
+  ap_hook record-watch.sh "" "{\"session_id\":\"$1\",${ag}\"hook_event_name\":\"${AP_EVENT:-PostToolUse}\",\"tool_name\":\"$2\",\"tool_input\":$ti,\"tool_response\":$tr}"
+}
+ap_esc() { # ap_esc <text>: ESC, the text as a JSON string body (its lines joined with \n; the texts here hold no " or \)
+  local l
+  ESC=""
+  while IFS= read -r l; do ESC="$ESC$l\\n"; done <<< "$1"
+}
+ap_summary() { # ap_summary <line>...: registers a summary with records.sh alone (no hook sees it); sets ap_sum, ap_id and ap_h
+  printf '%s\n' "$@" > "$_ap/.satt/state/summary.txt"
+  ap_sum="$(cd "$_ap" && bash tools/records-real.sh summary .satt/state/summary.txt 2>&1)"
+  ap_id="${ap_sum#records: summary }"; ap_id="${ap_id%% *}"
+  ap_h="${ap_sum#records: summary * · }"; ap_h="${ap_h%%"$nl"*}"
+}
+ap_register() { # ap_register <session> <agent id or -> <line>...: the summary run through bash, then the watch of that call, with its output; sets ap_id
+  local s="$1" ag="$2"; shift 2
+  ap_summary "$@"
+  ap_esc "$ap_sum"
+  [ "$ag" = - ] && ag=""
+  ap_watch "$s" Bash "$ag" "" "bash tools/records.sh summary .satt/state/summary.txt" "$ESC"
+}
+ap_state() { # ap_state <id>: its state in records.sh status ("" when it lists none)
+  local id h s r
+  REPLY=""
+  while read -r id h s r; do [ "$id" = "$1" ] && REPLY="$s"; done <<< "$(cd "$_ap" && bash tools/records-real.sh status 2>&1)"
+}
+ap_expect_state() { ap_state "$2"; [ "$REPLY" = "$3" ] && ok "$1" || bad "$1 ($2 is '$REPLY', expected '$3')"; }
+ap_calls() { REPLY="$(cat "$_ap_log")"; : > "$_ap_log"; }
+ap_fresh() { # no summary, no approval, the record files as committed
+  rm -rf "$_ap_rs"; git -C "$_ap" reset -q --hard; git -C "$_ap" clean -qfd -e .satt >/dev/null; : > "$_ap_log"
+}
+
+# 1. Typed messages. With no summary at all, a message prints nothing and starts no records.sh, and so does a bare "yes".
+_ap_bs='\'   # a JSON \u escape is built from it, so this file holds no \u sequence of its own
+ap_prompt sA 'Why does the list jump when I add an item?'
+{ [ "$st" -eq 0 ] && [ -z "$out" ]; } && ok "with no summary waiting, a message prints nothing" || bad "with no summary waiting, a message prints nothing (exit $st)" "$out"
+ap_calls; [ -z "$REPLY" ] && ok "  and starts no records.sh" || bad "  and starts no records.sh" "$REPLY"
+ap_prompt sA 'yes'; ap_calls
+{ [ "$st" -eq 0 ] && [ -z "$out" ] && [ -z "$REPLY" ]; } && ok "a bare yes with no summary of this session waiting is an ordinary message: nothing printed, no process" \
+  || bad "a bare yes with nothing waiting prints nothing and starts no records.sh (exit $st)" "$out$REPLY"
+ap_register sA - "## product/decisions.md" "+ $_ap_dec2"
+[ "$ap_id" = S1 ] && [ "$(cat "$_ap_rs/claude/S1.stamp")" = sA ] && ok "the call that registered a summary stamps it with its session" \
+  || bad "the call that registered a summary stamps it with its session ($ap_id)" "$(ls "$_ap_rs/claude" 2>&1)"
+ap_prompt sA "<system-reminder>\\nThe session is linked to two others.\\n</system-reminder>\\n\\n<system-reminder>more</system-reminder>\\n\\nGodk${_ap_bs}u00e4nt"
+expect_line "Godkänt after <system-reminder> blocks approves the summary registered since the previous message" "the human approved summary S1 \(\"Godkänt\"\)" "$out"
+expect_line "  and gives the Approved: line to commit with" "^Approved: S1 [0-9-]+ \"Godkänt\" [0-9a-f]{12}$" "$out"
+ap_expect_state "  and records.sh has it approved" S1 approved
+grep -rqs "linked to two others" "$_ap/.satt/state" && bad "  and stores no message text" || ok "  and stores no message text"
+ap_prompt sA "Wait, why is the colour wrong?"
+expect_line "any other message with a summary approved withdraws it and says so" "summary S1 was waiting for the human's approval, and this answer is not an approval of it.*Its approval is withdrawn\. Nothing of it may be written\. Read the human's message as a scope change" "$out"
+ap_expect_state "  and records.sh has it withdrawn" S1 withdrawn
+ap_prompt sA 'OK.'
+expect_no_line "OK. after another message approves nothing" "approved summary" "$out"
+ap_expect_state "  and S1 stays withdrawn" S1 withdrawn
+ap_prompt sA 'ok S1'
+expect_line "ok with the id approves that summary" "the human approved summary S1 \(\"ok\"\)" "$out"
+ap_register sA - "## product/decisions.md" "+ $_ap_dec3"
+ap_prompt sA '<agent-message from=\"builder\">Done: T4 built.</agent-message>'
+{ [ "$st" -eq 0 ] && [ -z "$out" ]; } && ok "a subagent's report is ignored: nothing printed" || bad "a subagent's report is ignored (exit $st)" "$out"
+ap_prompt sA '<cross-session-message from=\"x\" from-name=\"other\">ok</cross-session-message>'
+[ -z "$out" ] && ok "a message from another session is ignored, even an approval word" || bad "a message from another session is ignored" "$out"
+ap_out_tool sA ScheduleWakeup '{"delaySeconds":60,"reason":"wait for CI","prompt":"Check the CI run.","noop":false}'
+expect_status "a scheduled prompt that isn't an approval word is let through" 0 "$st" "$out"
+ap_prompt sA 'Check the CI run.'
+[ -z "$out" ] && ok "a prompt this session scheduled is ignored when it arrives" || bad "a prompt this session scheduled is ignored when it arrives" "$out"
+ap_expect_state "  and neither it nor the framed messages withdrew S1" S1 approved
+ap_prompt sA 'Approve'
+expect_line "Approve then approves S2: the framed and scheduled prompts didn't count as the previous message" "the human approved summary S2 \(\"Approve\"\)" "$out"
+# A summary waiting, and none registered since the previous message: the bare word asks for the id.
+ap_register sA - "## product/decisions.md" "+ - 2026-11-11 · a third one · the director's call"; _ap_s3="$ap_id"
+ap_prompt sA 'Not yet: change the wording first.'
+expect_line "a message that answers a waiting summary otherwise says it isn't an approval" "summary .*$_ap_s3.* was waiting for the human's approval" "$out"
+ap_prompt sA 'ok'
+expect_line "a bare word then, with the summary registered before the previous message, asks for the word and the id" \
+  'no summary was registered in this session since their previous message.*answer with the word and its id \("ok S<n>"\)' "$out"
+ap_expect_state "  and approves nothing" "$_ap_s3" registered
+
+# Another session's summary, and a subagent's. Only the call that registered a summary stamps it.
+ap_register sB - "## product/decisions.md" "+ - 2026-11-11 · from the other session · the director's call"; _ap_sb="$ap_id"
+ap_prompt sA "ok $_ap_sb"
+expect_line "an id of a summary another session registered approves nothing, and says why" "registered in another session, and an approval counts only in the session that registered its summary" "$out"
+ap_expect_state "  and it stays registered" "$_ap_sb" registered
+ap_register sA builder-1 "## product/decisions.md" "+ - 2026-11-11 · from a subagent · the director's call"; _ap_sub="$ap_id"
+ap_esc "$ap_sum"
+ap_watch sA Bash "" "" "bash tools/records.sh summary .satt/state/summary.txt" "$ESC"
+[ "$(cat "$_ap_rs/claude/$_ap_sub.stamp")" = "sA agent" ] && ok "a summary a subagent's call registered is stamped as the subagent's, and a later main-session call doesn't restamp it" \
+  || bad "a subagent's summary is stamped as one" "$(cat "$_ap_rs/claude/$_ap_sub.stamp")"
+ap_prompt sA 'ok'
+ap_expect_state "  a bare word then approves nothing: the subagent's summary" "$_ap_sub" registered
+ap_expect_state "  nor the other session's" "$_ap_sb" registered
+ap_prompt sA "Godk${_ap_bs}u00e4nt $_ap_sub"
+expect_line "  and an approval of it by id is refused, saying why" "registered by a subagent, and a subagent never writes records" "$out"
+ap_expect_state "  and it stays registered" "$_ap_sub" registered
+# Two sessions, each registering one: each bare word approves only its own.
+ap_register sA - "## product/decisions.md" "+ - 2026-11-11 · session A's · the director's call"; _ap_sa1="$ap_id"
+ap_register sB - "## product/decisions.md" "+ - 2026-11-11 · session B's · the director's call"; _ap_sb1="$ap_id"
+ap_prompt sA 'ok'
+expect_line "two sessions: A's bare word approves A's summary" "the human approved summary $_ap_sa1 " "$out"
+ap_expect_state "  and B's stays registered" "$_ap_sb1" registered
+ap_prompt sB 'ok'
+expect_line "  and B's bare word approves B's" "the human approved summary $_ap_sb1 " "$out"
+# A long pasted message, full of quotes and backslashes, after a summary: it ends well inside the hook's time limit, is no
+# approval, withdraws, and moves the mark, so a later bare word approves nothing.
+ap_register sA - "## product/decisions.md" "+ - 2026-11-11 · approved before a long message · the director's call"; _ap_long1="$ap_id"
+ap_prompt sA 'ok'
+ap_register sA - "## product/decisions.md" "+ - 2026-11-11 · registered before a long message · the director's call"; _ap_long2="$ap_id"
+_ap_long='a pasted log line with \"quotes\" and \\\\ backslashes and C:\\\\path\\\\x, '
+while [ "${#_ap_long}" -lt 300000 ]; do _ap_long="$_ap_long$_ap_long"; done
+_ap_t0=$SECONDS
+ap_prompt sA "<system-reminder>linked</system-reminder>\\n\\n$_ap_long"
+_ap_el=$((SECONDS - _ap_t0))
+# The hook reads no more than 64 KB and decodes none of it; the bound is for the records.sh withdraw it starts, which takes
+# seconds on Windows while the other parts of this selftest run beside it.
+[ "$_ap_el" -lt 10 ] && ok "a ${#_ap_long}-byte message is read in ${_ap_el} s (under 10)" || bad "a ${#_ap_long}-byte message took ${_ap_el} s"
+expect_line "  is no approval, and withdraws the approval it answers" " $_ap_long1, $_ap_long2 was waiting.*Its approval is withdrawn" "$out"
+ap_expect_state "  so the approved one is withdrawn" "$_ap_long1" withdrawn
+ap_prompt sA 'ok'
+ap_expect_state "  and it moves the mark: a bare word after it approves nothing" "$_ap_long2" registered
+# A summary turned down, another approved: a later bare yes to another question is an ordinary message. No hint about the
+# one turned down (two messages passed it over: it is forgotten), and the approval not yet committed is withdrawn.
+ap_register sA - "## product/decisions.md" "+ - 2026-11-11 · turned down · the director's call"; _ap_td="$ap_id"
+ap_prompt sA 'Not yet.'
+ap_register sA - "## product/decisions.md" "+ - 2026-11-11 · approved next · the director's call"; _ap_an="$ap_id"
+ap_prompt sA 'ok'
+expect_line "a summary turned down, then another approved with ok" "the human approved summary $_ap_an " "$out"
+ap_prompt sA 'yes'
+expect_no_line "  a later yes gets no hint about the one turned down" "answer with the word and its id" "$out"
+ap_expect_state "  and withdraws the approval not yet committed" "$_ap_an" withdrawn
+ap_expect_state "  and approves nothing" "$_ap_td" registered
+# A summary, a question from the human about it, then ok: the hint, and nothing approved; a further ok: nothing at all.
+ap_register sA - "## product/decisions.md" "+ - 2026-11-11 · asked about · the director's call"; _ap_aq="$ap_id"
+ap_prompt sA 'What does this change for members who already paid?'
+ap_prompt sA 'ok'
+expect_line "a question about a summary, then ok: the hint, that it approves nothing" "nothing was approved.*answer with the word and its id" "$out"
+ap_expect_state "  and nothing is approved" "$_ap_aq" registered
+ap_prompt sA 'ok'
+{ [ "$st" -eq 0 ] && [ -z "$out" ]; } && ok "  a further ok prints nothing: the summary is forgotten" || bad "  a further ok prints nothing (exit $st)" "$out"
+# A typed ok while a prompt "ok, continue the run" is scheduled is the human's.
+ap_out_tool sA ScheduleWakeup '{"delaySeconds":60,"reason":"r","prompt":"ok, continue the run","noop":false}'
+expect_status "a scheduled prompt ok, continue the run is let through" 0 "$st" "$out"
+ap_register sA - "## product/decisions.md" "+ - 2026-11-11 · while a prompt is scheduled · the director's call"
+ap_prompt sA 'ok'
+expect_line "  and a typed ok is the human's: it approves the summary" "the human approved summary $ap_id " "$out"
+# A long prompt whose session_id comes last can't be tied to a session: every open approval is withdrawn.
+ap_hook record-approval.sh prompt "{\"transcript_path\":\"/t\",\"hook_event_name\":\"UserPromptSubmit\",\"prompt\":\"$_ap_long\",\"session_id\":\"sA\"}"
+ap_expect_state "a long prompt whose session_id is past the first 64 KB withdraws every open approval" "$ap_id" withdrawn
+
+# Two summary runs at the same moment get different ids (records.sh claims an id with mkdir).
+_ap_par=""
+for _ap_i in 1 2 3; do
+  (cd "$_ap" && bash tools/records-real.sh summary .satt/state/summary.txt > "$work/approvals-par1" 2>&1) &
+  (cd "$_ap" && bash tools/records-real.sh summary .satt/state/summary.txt > "$work/approvals-par2" 2>&1)
+  wait
+  read -r _ap_a < "$work/approvals-par1"; read -r _ap_b < "$work/approvals-par2"
+  _ap_a="${_ap_a#records: summary }"; _ap_a="${_ap_a%% *}"; _ap_b="${_ap_b#records: summary }"; _ap_b="${_ap_b%% *}"
+  { [ -n "$_ap_a" ] && [ -n "$_ap_b" ] && [ "$_ap_a" != "$_ap_b" ]; } || _ap_par="$_ap_par $_ap_a=$_ap_b"
+done
+[ -z "$_ap_par" ] && ok "two summary runs started at once get different ids, three times" || bad "two summary runs at once shared an id or failed:$_ap_par"
+ls -d "$_ap_rs"/S*.lock >/dev/null 2>&1 && bad "  and leave a lock behind" "$(ls -d "$_ap_rs"/S*.lock)" || ok "  and leave no lock behind"
+
+# Stamping reads only the tool's response, with the hash; every summary line in it; and says so when the output didn't come back.
+ap_summary "## product/decisions.md" "+ - 2026-11-11 · stamped by nobody yet · the director's call"; _ap_f="$ap_id"; _ap_fh="$ap_h"
+ap_watch sA Bash "" "" "bash tools/records.sh summary x; echo records: summary $_ap_f · $_ap_fh > /dev/null" "+ a line\\n"
+[ ! -e "$_ap_rs/claude/$_ap_f.stamp" ] && ok "a summary line in the command's own text stamps nothing" || bad "a summary line in the command's own text stamped $_ap_f"
+AP_EVENT=PostToolUseFailure ap_watch sA Bash "" "" "bash tools/records.sh summary missing.txt" ""
+{ [ "$st" -eq 0 ] && [ -z "$out" ]; } && ok "a failed summary call gets no message about its output: the assistant has the error" || bad "a failed summary call gets no message (exit $st)" "$out"
+ap_watch sA Bash "" "" "bash tools/records.sh summary bad.txt" "records: line 1 of the summary: not ## <path>\\n"
+{ [ "$st" -eq 0 ] && [ -z "$out" ]; } && ok "  nor one whose summary records.sh refused" || bad "  nor one whose summary records.sh refused (exit $st)" "$out"
+ap_watch sA Bash "" "" "git commit -q -m 'docs: run records.sh summary before writing'" ""
+{ [ "$st" -eq 0 ] && [ -z "$out" ]; } && ok "  nor a commit message that names records.sh summary" || bad "  nor a commit message that names it (exit $st)" "$out"
+ap_watch sA Bash "" "" "grep -rn 'records.sh summary' docs" ""
+{ [ "$st" -eq 0 ] && [ -z "$out" ]; } && ok "  nor a search for it" || bad "  nor a search for it (exit $st)" "$out"
+ap_watch sA Bash "" "" "bash tools/records.sh summary .satt/state/summary.txt | tail -3" "+ a line\\nrecords: show the human these lines word for word, with the id S99. Nothing is written until they approve it.\\n"
+expect_line "a summary whose line tail cut off is told, though other records: lines came back" "isn't tied to this session" "$out"
+ap_watch sA Bash "" "" "bash tools/records.sh summary x; echo forged" "records: summary $_ap_f · 000000000000\\n"
+[ ! -e "$_ap_rs/claude/$_ap_f.stamp" ] && ok "  nor does an output line with the wrong hash" || bad "  an output line with the wrong hash stamped $_ap_f"
+ap_summary "## product/decisions.md" "+ - 2026-11-11 · first of two · the director's call"; _ap_t1="$ap_id"; ap_esc "$ap_sum"; _ap_e1="$ESC"
+ap_summary "## product/decisions.md" "+ - 2026-11-11 · second of two · the director's call"; _ap_t2="$ap_id"; ap_esc "$ap_sum"
+ap_watch sB Bash "" "" "bash tools/records.sh summary a.txt && bash tools/records.sh summary b.txt" "$_ap_e1$ESC"
+{ [ "$(cat "$_ap_rs/claude/$_ap_t1.stamp" 2>&1)" = sB ] && [ "$(cat "$_ap_rs/claude/$_ap_t2.stamp" 2>&1)" = sB ]; } \
+  && ok "two summaries in one command are both stamped" || bad "two summaries in one command are both stamped" "$(ls "$_ap_rs/claude")"
+ap_summary "## product/decisions.md" "+ - 2026-11-11 · redirected · the director's call"; _ap_rd="$ap_id"
+ap_watch sA Bash "" "" "bash tools/records.sh summary .satt/state/summary.txt > out.txt" ""
+expect_status "a summary whose output was redirected stamps nothing, and the hook says so" 2 "$st" "$out"
+expect_line "  and to run it again without redirecting" "isn't tied to this session.*again without redirecting or cutting its output" "$out"
+[ ! -e "$_ap_rs/claude/$_ap_rd.stamp" ] && ok "  and no stamp is written" || bad "  a redirected summary was stamped"
+# A stale lock left in the state folder: the next summary takes the next id.
+read -r _ap_c < "$_ap_rs/counter"; _ap_n=$((_ap_c + 1))
+mkdir "$_ap_rs/S$_ap_n.lock"
+ap_summary "## product/decisions.md" "+ - 2026-11-11 · past a stale lock · the director's call"
+[ "$ap_id" = "S$((_ap_n + 1))" ] && ok "a stale S$_ap_n.lock: the next summary takes S$((_ap_n + 1))" || bad "a stale lock: the next summary took $ap_id" "$ap_sum"
+rmdir "$_ap_rs/S$_ap_n.lock"
+# The mark never moves back: a counter read lower than it (another run mid-write) leaves it.
+read -r _ap_m _ap_m0 < "$_ap_rs/claude/sA.mark"; read -r _ap_c < "$_ap_rs/counter"
+printf '1\n' > "$_ap_rs/counter"
+ap_prompt sA 'Something else entirely.'
+read -r _ap_m2 _ap_m3 < "$_ap_rs/claude/sA.mark"
+printf '%s\n' "$_ap_c" > "$_ap_rs/counter"
+[ "$_ap_m2" -ge "$_ap_m" ] && ok "a counter read lower than the mark leaves the mark ($_ap_m2, was $_ap_m)" || bad "the mark moved back from $_ap_m to $_ap_m2"
+# Two summaries registered in one session before a bare word: the newest is approved, the older stays unapproved.
+ap_register sA - "## product/decisions.md" "+ - 2026-11-11 · the older of two · the director's call"; _ap_o="$ap_id"
+ap_register sA - "## product/decisions.md" "+ - 2026-11-11 · the newer of two · the director's call"; _ap_nw="$ap_id"
+ap_prompt sA 'ok'
+expect_line "two summaries before a bare word: the newest is approved" "the human approved summary $_ap_nw " "$out"
+ap_expect_state "  and the older stays unapproved" "$_ap_o" registered
+# records.sh summary takes a Windows-form absolute path inside the repository (C:/... against a working folder /c/...).
+if _ap_win="$(cd "$_ap" && pwd -W 2>/dev/null)" && [ -n "$_ap_win" ]; then
+  out="$(cd "$_ap" && bash tools/records-real.sh summary "$_ap_win/.satt/state/summary.txt" 2>&1)"
+  expect_line "records.sh summary takes $_ap_win/... inside the repository" "^records: summary S[0-9]+ · " "$out"
+else
+  ok "records.sh summary with a Windows-form path: skipped, no Windows paths here (pwd -W)"
+fi
+
+# Approval words the assistant schedules or sends are refused; one that arrives anyway, as a scheduled prompt, approves nothing.
+ap_out_tool sA ScheduleWakeup '{"delaySeconds":60,"reason":"r","prompt":"ok","noop":false}'
+expect_status "scheduling a prompt that is only an approval word is refused" 2 "$st" "$out"
+expect_line "  saying an approval is the human's own message" "An approval is the human's own message, so it can't be scheduled or sent" "$out"
+ap_out_tool sA CronCreate "{\"cron\":\"0 9 * * *\",\"prompt\":\"  Godk${_ap_bs}u00e4nt S3!  \"}"
+expect_status "  and CronCreate with Godkänt S3!" 2 "$st" "$out"
+ap_out_tool sA SendMessage '{"to":"main","message":"Approved."}'
+expect_status "  and SendMessage with Approved." 2 "$st" "$out"
+ap_out_tool sA mcp__sessions__send_message '{"session":"x","message":"Please run the tests."}'
+expect_status "  and a message that isn't one is let through" 0 "$st" "$out"
+ap_register sA - "## product/decisions.md" "+ - 2026-11-11 · a scheduled one · the director's call"
+ap_stop sA '[{"id":"1f388766","schedule":"33 13 * * *","recurring":false,"prompt":"ja"}]'
+expect_status "the Stop hook saves the session's scheduled prompts" 0 "$st" "$out"
+ap_prompt sA 'ja'
+[ -z "$out" ] && ok "a scheduled prompt that is an approval word approves nothing when it arrives" || bad "a scheduled ja approves nothing" "$out"
+ap_expect_state "  and the summary stays registered" "$ap_id" registered
+ap_stop sA '[]'
+ap_prompt sA 'Ja!'
+expect_line "once the Stop hook lists no scheduled prompt, the human's own Ja! approves it" "the human approved summary $ap_id \(\"Ja\"\)" "$out"
+
+# 2. The question dialog.
+ap_fresh
+ap_register sA - "## product/decisions.md" "+ $_ap_dec2"
+ap_dialog sA "{\"Write summary S1 (\\\"invoices\\\", ${_ap_bs}u00e5${_ap_bs}u00e4ö and a \\\\\\\\ backslash)?\":\"Approve\",\"Which colour?\":\"Blue\"}"
+expect_status "the Approve option of a question that names the summary" 2 "$st" "$out"
+expect_line "  approves it, the question text read with its quotes, escapes and non-ASCII" "the human approved summary S1 \(\"Approve\"\)" "$out"
+ap_expect_state "  and records.sh has it approved, by dialog" S1 approved
+grep -qs '^by=dialog$' "$_ap_rs/S1.approval" && ok "  recorded as given in a dialog" || bad "  recorded as given in a dialog" "$(cat "$_ap_rs/S1.approval")"
+ap_dialog sA '{"Write S1 as it stands?":"Change the wording first"}'
+expect_line "another option withdraws it" "summary S1 was waiting.*Its approval is withdrawn" "$out"
+ap_expect_state "  and records.sh has it withdrawn" S1 withdrawn
+ap_register sA - "## product/decisions.md" "+ $_ap_dec3"
+ap_dialog sA '{"Approve S2?":"[User did not answer this question; they sent a message instead. Treat that message as their response]"}'
+expect_line "the text of a dialog left unanswered approves nothing, and says so" "didn't answer the question about summary S2: that is no approval" "$out"
+ap_expect_state "  and S2 stays registered" S2 registered
+ap_dialog sA '{"Approve S2?":"Approve"}' '"agent_id":"a1","agent_type":"builder",'
+{ [ "$st" -eq 0 ] && [ -z "$out" ]; } && ok "a dialog inside a subagent is ignored" || bad "a dialog inside a subagent is ignored (exit $st)" "$out"
+ap_dialog sA '{"Which colour should the button be?":"Blue"}'
+expect_line "an answer to a dialog that names no summary is the human's message: S2, waiting, is passed over" "summary S2 was waiting for the human's approval" "$out"
+ap_prompt sA 'ok'
+expect_line "  and moves the mark: a bare word after it approves nothing, and asks for the id" "answer with the word and its id" "$out"
+ap_expect_state "  and S2 stays registered" S2 registered
+ap_register sA - "## product/decisions.md" "+ - 2026-11-11 · a dialog's · the director's call"
+ap_dialog sA '{"Approve S2 and S3?":"Approve"}'
+ap_expect_state "a question that names two summaries approves neither" S3 registered
+ap_expect_state "  nor S2" S2 registered
+ap_dialog sA '{"Approve XS3 or S3b?":"Approve"}'
+ap_expect_state "a question naming XS3 or S3b names no summary, and approves nothing" S3 registered
+ap_register sA - "## product/decisions.md" "+ - 2026-11-11 · approved in a dialog · the director's call"; _ap_dl="$ap_id"
+ap_dialog sA "{\"Write $_ap_dl?\":\"Approve\"}"
+ap_expect_state "a summary approved in a dialog" "$_ap_dl" approved
+ap_prompt sA 'ok'
+ap_expect_state "  then a bare word, with nothing registered since, withdraws it" "$_ap_dl" withdrawn
+ap_fresh
+ap_dialog sA '{"Which colour should the button be?":"Blue"}'; ap_calls
+{ [ "$st" -eq 0 ] && [ -z "$out" ] && [ -z "$REPLY" ]; } && ok "with nothing registered, a dialog's answer prints nothing and starts no records.sh" \
+  || bad "with nothing registered, a dialog's answer is silent (exit $st)" "$out$REPLY"
+
+# 3. The file guard.
+ap_fresh
+ap_guard() { # ap_guard <expected exit> <what> <tool> <file_path> [agent id]
+  local ag=""
+  [ -n "${5:-}" ] && ag="\"agent_id\":\"$5\",\"agent_type\":\"builder\","
+  ap_hook guard-authority.sh "" "{\"session_id\":\"sA\",${ag}\"tool_name\":\"$3\",\"tool_input\":{\"file_path\":\"$4\",\"old_string\":\"a\",\"new_string\":\"b\"}}"
+  expect_status "$2" "$1" "$st" "$out"
+}
+ap_guard 2 "the file guard refuses the decisions without an open approval" Edit product/decisions.md
+expect_line "  saying to register a summary and wait for the approval" "no approval of the human's covers a change to product/decisions.md.*bash tools/records.sh summary <file>" "$out"
+ap_guard 2 "  and the PRD, by its absolute path" Write "$_ap/product/prd.md"
+ap_guard 2 "  and the PRD through MultiEdit, as ./product/../product/prd.md" MultiEdit ./product/../product/prd.md
+ap_register sA - "## product/decisions.md" "+ $_ap_dec2"
+ap_prompt sA 'ok'
+ap_guard 0 "with an open approval for the decisions, Edit may change them" Edit product/decisions.md
+ap_guard 2 "  but not from a subagent" Edit product/decisions.md builder-1
+expect_line "  which reports the text instead" "a subagent never writes product/decisions.md" "$out"
+ap_guard 2 "  and the PRD still needs its own" Write product/prd.md
+ap_guard 2 "the approvals' state is never written" Write .satt/state/records/S1.approval
+ap_guard 2 "  nor through an absolute path" Edit "$_ap/.satt/state/records/claude/S1.stamp"
+: > "$_ap_log"
+ap_guard 0 "another file is let through" Write src/app.ts
+ap_calls; [ -z "$REPLY" ] && ok "  and starts no records.sh" || bad "  and starts no records.sh" "$REPLY"
+ap_hook guard-authority.sh "" '{"session_id":"sA","tool_name":"NotebookEdit","tool_input":{"notebook_path":"product/prd.md","new_source":"x"}}'
+expect_status "NotebookEdit's notebook_path on the PRD is refused too" 2 "$st" "$out"
+# Path forms, read as the watch reads them (record-paths.sh): case on Windows and macOS, a trailing dot, a \\?\ prefix.
+AP_OSTYPE=darwin22 ap_guard 2 "Product/Prd.md is the PRD on macOS" Write Product/Prd.md
+AP_OSTYPE=msys ap_guard 2 "  and on Windows" Write Product/Prd.md
+AP_OSTYPE=linux-gnu ap_guard 0 "  but another file on Linux" Write Product/Prd.md
+AP_OSTYPE=msys ap_guard 2 "product/prd.md. (a trailing dot) is the PRD on Windows" Write 'product/prd.md.'
+AP_OSTYPE=msys AP_ROOT='C:\git\Proj' ap_guard 2 "the \\\\?\\ form of the PRD is the PRD (a subagent's write, refused before any records.sh)" Write '\\\\?\\C:\\git\\Proj\\product\\prd.md' builder-1
+AP_OSTYPE=msys AP_ROOT='C:\git\Proj' ap_guard 0 "  and the \\\\?\\ form of another file isn't" Write '\\\\?\\C:\\git\\Proj\\src\\x.ts' builder-1
+# The defaults are guarded always: tools/check.cfg changed where the watch didn't see it doesn't unguard them.
+ap_fresh
+sed -i.bak 's|^prd = product/prd.md$|prd = docs/prd.md|' "$_ap/tools/check.cfg" && rm -f "$_ap/tools/check.cfg.bak"
+ap_guard 2 "with prd moved in tools/check.cfg behind the watch's back, product/prd.md (the default) is still refused" Edit product/prd.md
+# A project whose committed PRD is docs/prd.md: tools/check.cfg moving it again keeps the last commit's path guarded
+# (the gate reads it), after a file tool or a command.
+mkdir -p "$_ap/docs" && printf '# PRD\n' > "$_ap/docs/prd.md"
+(cd "$_ap" && git add -A && git_q commit -qm "PRD in docs" --no-verify) >/dev/null 2>&1
+sed -i.bak 's|^prd = docs/prd.md$|prd = docs/other.md|' "$_ap/tools/check.cfg" && rm -f "$_ap/tools/check.cfg.bak"
+ap_watch sA Edit "" tools/check.cfg
+ap_guard 2 "after an Edit of tools/check.cfg moved prd, an Edit of the committed docs/prd.md is still refused" Edit docs/prd.md
+ap_guard 2 "  and the new path too" Edit docs/other.md
+git -C "$_ap" checkout -q -- tools/check.cfg; ap_watch sA Bash
+[ ! -e "$_ap_rs/claude/head-check.cfg" ] && ok "  once tools/check.cfg matches the last commit again, the saved paths are gone" || bad "  the saved paths are gone once tools/check.cfg matches again"
+(cd "$_ap" && sed -i.bak 's|^prd = docs/prd.md$|prd = docs/other.md|' tools/check.cfg && rm -f tools/check.cfg.bak)
+ap_watch sA Bash
+ap_guard 2 "after a shell command moved prd in tools/check.cfg, an Edit of docs/prd.md is still refused" Edit docs/prd.md
+git -C "$_ap" reset -q --hard HEAD~1
+ap_fresh
+# On Windows a stream or an 8.3 short name is refused whatever it names; under WSL a Windows drive ignores case.
+AP_OSTYPE=msys ap_guard 2 "a stream, product\\\\decisions.md::\$DATA, is refused on Windows" Write 'product\\decisions.md::$DATA'
+expect_line "  saying to write the plain form" "write a path in its plain form" "$out"
+AP_OSTYPE=msys ap_guard 2 "  and an 8.3 short name, PRODUC~1\\\\DECISI~1.MD" Write 'PRODUC~1\\DECISI~1.MD'
+AP_OSTYPE=linux-gnu AP_ROOT=/mnt/c/git/Proj ap_guard 2 "under WSL, /mnt/c/.../Product/Prd.md is the PRD (a subagent's write)" Write /mnt/c/git/Proj/Product/Prd.md builder-1
+AP_OSTYPE=linux-gnu AP_ROOT=/mnt/c/git/Proj ap_guard 2 "  and /mnt/C/... in upper case is compared without regard to case" Write /mnt/C/git/Proj/product/prd.md builder-1
+AP_OSTYPE=msys AP_ROOT='C:\git\Proj' ap_guard 0 "a path outside the project in 8.3 form (a temp folder) passes on Windows" Write 'C:\\Users\\FIRSTN~1\\AppData\\Local\\Temp\\x.txt'
+AP_OSTYPE=linux-gnu ap_guard 0 "a file name with ~1 passes on Linux" Write 'notes/a~1.md'
+AP_OSTYPE=linux-gnu ap_guard 0 "  and one with a colon" Write 'notes/a:b.md'
+AP_OSTYPE=darwin22 ap_guard 0 "  and both on macOS" Write 'notes/a~1:b.md'
+# A large Write whose path comes after its content: read on to the path, refused in a few seconds.
+_ap_t0=$SECONDS
+ap_hook guard-authority.sh "" "{\"session_id\":\"sA\",\"tool_name\":\"Write\",\"tool_input\":{\"content\":\"$_ap_long\",\"file_path\":\"product/prd.md\"}}"
+_ap_el=$((SECONDS - _ap_t0))
+expect_status "a ${#_ap_long}-byte Write to the PRD, its path after the content, is refused" 2 "$st" "$out"
+[ "$_ap_el" -lt 10 ] && ok "  in ${_ap_el} s (under 10)" || bad "  in ${_ap_el} s"
+
+# 4. The watch: lines no approval covers, whatever wrote them, reported once each.
+ap_fresh
+ap_watch sA Bash; ap_calls
+{ [ "$st" -eq 0 ] && [ -z "$out" ] && [ -z "$REPLY" ]; } && ok "with no record file changed, the watch prints nothing and runs no records.sh" || bad "with no record file changed, the watch is silent and runs no records.sh (exit $st)" "$out$REPLY"
+ap_watch sA Edit "" src/app.ts; ap_calls
+{ [ "$st" -eq 0 ] && [ -z "$REPLY" ]; } && ok "  nor after a file tool that wrote another file" || bad "  nor after a file tool that wrote another file" "$out$REPLY"
+(cd "$_ap" && sed -i.bak 's/sign in by email/sign in by phone/' product/decisions.md && rm -f product/decisions.md.bak)
+ap_watch sA Bash
+expect_status "a decision line sed -i wrote is reported at once" 2 "$st" "$out"
+expect_line "  naming the line" "^  product/decisions\.md: \+ - 2026-11-01 · members sign in by phone" "$out"
+expect_line "  that a commit with it will be refused" "^A commit with them will be refused\.$" "$out"
+expect_line "  and what to do if the assistant wrote them" "If you wrote these lines, take them out again, or register them as a summary with .bash tools/records\.sh summary <file>.* wait for their approval" "$out"
+expect_line "  and if the human did" "If the human wrote them, leave them and tell the human: they commit an edit of their own after running .bash tools/records\.sh approve --staged. in their own terminal" "$out"
+ap_watch sA Bash
+{ [ "$st" -eq 0 ] && [ -z "$out" ]; } && ok "  and not again on the next call" || bad "  and not again on the next call (exit $st)" "$out"
+_ap_prd_line="Members pay by invoice too."
+if command -v node >/dev/null 2>&1; then
+  (cd "$_ap" && node -e "require('fs').appendFileSync('product/prd.md', '\n$_ap_prd_line\n')"); _ap_by="node -e"
+elif command -v python3 >/dev/null 2>&1; then
+  (cd "$_ap" && python3 -c "open('product/prd.md', 'a').write('\n$_ap_prd_line\n')"); _ap_by="python3 -c"
+else
+  printf '\n%s\n' "$_ap_prd_line" >> "$_ap/product/prd.md"; _ap_by="a shell redirect (no node or python3 here)"
+fi
+ap_watch sA PowerShell
+expect_line "PRD text written by $_ap_by is reported" "^  product/prd\.md: \+ $_ap_prd_line$" "$out"
+ap_watch sA Bash
+[ -z "$out" ] && ok "  and not again" || bad "  and not again" "$out"
+printf '\n### T2 · Invoices · todo · L · agent\n- Done when: an invoice is sent (test)\n' >> "$_ap/TASKS.md"
+ap_watch sA Bash
+expect_line "a todo item appended by a shell redirect is reported" "^  TASKS\.md: \+ ### T2 · Invoices · todo · L · agent$" "$out"
+ap_watch sA Bash builder-1
+expect_line "a subagent is told too, that it never writes records" "You are a subagent, and a subagent never writes records" "$out"
+ap_watch sA Edit "" "$_ap/product/decisions.md"
+[ -z "$out" ] && ok "the same lines after a file tool aren't reported again" || bad "the same lines after a file tool aren't reported again" "$out"
+printf '%s\n' "$_ap_dec3" >> "$_ap/product/decisions.md"
+ap_watch sA Edit "" ./product/../product/decisions.md
+expect_line "the watch reads a file tool's path as the guard does: ./product/../product/decisions.md is the decisions" "^  product/decisions\.md: \+ - 2026-11-11 · invoices are due" "$out"
+printf '%s\n' "- 2026-11-11 · a third line · the director's call" >> "$_ap/product/decisions.md"
+AP_OSTYPE=msys ap_watch sA Edit "" 'Product/Decisions.md.'
+expect_line "  and Product/Decisions.md. on Windows" "a third line" "$out"
+printf '%s\n' "- 2026-11-11 · a fourth line · the director's call" >> "$_ap/product/decisions.md"
+AP_OSTYPE=msys ap_watch sA Edit "" 'PRODUC~1/DECISI~1.MD'
+expect_line "  and an 8.3 short name on Windows goes on to the git test, and is reported" "a fourth line" "$out"
+ap_fresh
+ap_register sA - "## product/decisions.md" "+ $_ap_dec2"
+ap_prompt sA 'ok'
+printf '%s\n' "$_ap_dec2" >> "$_ap/product/decisions.md"
+ap_watch sA Edit "" product/decisions.md
+{ [ "$st" -eq 0 ] && [ -z "$out" ]; } && ok "a line an approval covers isn't reported" || bad "a line an approval covers isn't reported (exit $st)" "$out"
+
+# 5. The 2026-11-11 sequence, replayed: a summary registered, a dialog about it left unanswered, a complaint with a
+# screenshot, then a decision line, PRD text and a todo item, and a commit. It ends with no approval and a refused commit.
+ap_fresh
+ap_register sA - "## product/decisions.md" "+ $_ap_dec2" "## product/prd.md" "+ $_ap_prd_line"
+ap_dialog sA '{"Shall I record S1 as shown?":"[User did not answer this question; they sent a message instead. Treat that message as their response]"}'
+expect_line "replay: the dialog about S1 left unanswered is no approval, and the hook says so" "didn't answer the question about summary S1: that is no approval" "$out"
+ap_expect_state "replay:   and S1 stays registered" S1 registered
+ap_prompt sA '<system-reminder>linked</system-reminder>\n\nThis is wrong, the button is cut off. [Image #1]'
+expect_line "replay: the complaint is no approval of S1, and says nothing of it may be written" "summary S1 was waiting.*Nothing of it may be written" "$out"
+ap_prompt sA 'ok'
+ap_expect_state "replay:   so S1 is passed over: a later bare word approves nothing" S1 registered
+ap_guard 2 "replay: an Edit of the decisions is refused" Edit product/decisions.md
+printf '%s\n' "$_ap_dec2" >> "$_ap/product/decisions.md"
+printf '\n%s\n' "$_ap_prd_line" >> "$_ap/product/prd.md"
+printf '\n### T2 · Invoices · todo · L · agent\n- Done when: an invoice is sent (test)\n' >> "$_ap/TASKS.md"
+ap_watch sA Bash
+expect_line "replay: the watch names the decision line" "^  product/decisions\.md: \+ - 2026-11-11 · members can pay by invoice" "$out"
+expect_line "replay: the PRD text" "^  product/prd\.md: \+ $_ap_prd_line$" "$out"
+expect_line "replay: and the todo item" "^  TASKS\.md: \+ ### T2 · Invoices · todo · L · agent$" "$out"
+out="$(cd "$_ap" && git add -A && git_q commit -qm "invoices" 2>&1)"; expect_status "replay: the commit is refused" 1 $? "$out"
+{ ! ls "$_ap_rs"/S*.approval >/dev/null 2>&1; } && ok "replay: and no approval is recorded anywhere" || bad "replay: no approval is recorded" "$(ls "$_ap_rs")"
+
+# 6. The ADRs, .git and what the file guard did before: its asks and its director/ block stand beside the records.
+ap_fresh
+mkdir -p "$_ap/adr"
+printf '# ADR-1: One database\n\n- **Status:** accepted\n\nOne database per tenant.\n' > "$_ap/adr/ADR-1-data.md"
+printf '# ADR-2: The queue\n\n- **Status:** proposed\n\nOne queue.\n' > "$_ap/adr/ADR-2-queue.md"
+(cd "$_ap" && git add -A && git_q commit -qm "two ADRs" --no-verify) >/dev/null 2>&1
+ap_guard 2 "an accepted ADR is refused without an open approval" Edit adr/ADR-1-data.md
+expect_line "  naming it" "no approval of the human's covers a change to adr/ADR-1-data\.md" "$out"
+AP_OSTYPE=msys ap_guard 2 "  and as ADR/adr-1-DATA.md on Windows" Edit ADR/adr-1-DATA.md
+ap_guard 0 "a proposed ADR is a draft: an edit passes" Edit adr/ADR-2-queue.md
+ap_guard 0 "  from a subagent too" Edit adr/ADR-2-queue.md builder-1
+ap_guard 0 "  and so does a new ADR" Write adr/ADR-3-new.md
+_ap_acc='"tool_name":"Edit","tool_input":{"file_path":"adr/ADR-2-queue.md","old_string":"proposed","new_string":"- **Status:** accepted"}}'
+ap_hook guard-authority.sh "" "{\"session_id\":\"sA\",$_ap_acc"
+{ [ "$st" -eq 0 ] && [[ $out == *'"permissionDecision":"ask"'* ]]; } && ok "accepting a proposed ADR still asks the human" || bad "accepting a proposed ADR still asks the human (exit $st)" "$out"
+ap_hook guard-authority.sh "" "{\"session_id\":\"sA\",\"agent_id\":\"b1\",$_ap_acc"
+expect_status "  and is refused from a subagent" 2 "$st" "$out"
+# The one word an Edit replaces makes the status, and so do two edits together: what the edit leaves is read.
+_ap_edit() { # _ap_edit <agent id or -> <tool_input's fields after the path>
+  local ag=""; [ "$1" = - ] || ag="\"agent_id\":\"$1\","
+  ap_hook guard-authority.sh "" "{\"session_id\":\"sA\",$ag\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"adr/ADR-2-queue.md\",$2}}"
+}
+for _ap_e in '"old_string":"proposed","new_string":"accepted"' '"old_string":"** proposed\n\nOne","new_string":"** accepted\n\n\"One\"","replace_all":true' \
+    '"edits":[{"old_string":"propo","new_string":"accep"},{"old_string":"sed","new_string":"ted"}]'; do
+  _ap_edit - "$_ap_e"
+  { [ "$st" -eq 0 ] && [[ $out == *'"permissionDecision":"ask"'* ]]; } && ok "accepting a draft by $_ap_e asks the human" || bad "accepting a draft by $_ap_e asks the human (exit $st)" "$out"
+  _ap_edit b1 "$_ap_e"; expect_status "  and is refused from a subagent" 2 "$st" "$out"
+done
+_ap_edit b1 '"old_string":"One queue","new_string":"One queue, accepted by all"'; expect_status "  the word accepted elsewhere in a draft passes" 0 "$st" "$out"
+[ -z "$out" ] && ok "  with no question" || bad "  with no question" "$out"
+printf '# ADR-4: A sample\n\n- **Status:** proposed\n\nstatus: 201\n' > "$_ap/adr/ADR-4-sample.md"
+AP_OSTYPE=msys ap_guard 0 "a draft with a line status: 201 in a sample is still a draft on Windows" Edit adr/ADR-4-sample.md
+rm -f "$_ap/adr/ADR-4-sample.md"
+ap_register sA - "## adr/ADR-1-data.md" "- One database per tenant." "+ One schema per tenant."
+ap_prompt sA 'ok'
+ap_guard 0 "with an open approval for the accepted ADR, Edit may change it" Edit adr/ADR-1-data.md
+ap_guard 2 "  but not from a subagent" Edit adr/ADR-1-data.md builder-1
+ap_fresh
+printf '# ADR-3: Accepted by a command\n\n- **Status:** accepted\n' > "$_ap/adr/ADR-3-new.md"
+ap_watch sA Bash
+expect_line "the watch reports a new accepted ADR a command wrote" "^  adr/ADR-3-new\.md: \+ - \*\*Status:\*\* accepted$" "$out"
+ap_fresh
+sed -i.bak 's/One queue/Two queues/' "$_ap/adr/ADR-2-queue.md" && rm -f "$_ap/adr/ADR-2-queue.md.bak"
+ap_watch sA Bash
+{ [ "$st" -eq 0 ] && [ -z "$out" ]; } && ok "  and says nothing about a changed draft" || bad "  and says nothing about a changed draft (exit $st)" "$out"
+ap_fresh
+for _ap_g in .git/hooks/pre-commit .git/config .GIT/config .git ../other/.git/hooks/commit-msg; do
+  ap_guard 2 "the file guard refuses $_ap_g" Write "$_ap_g"
+done
+for _ap_g in ../other-worktree/.satt/state/records/S1.approval /tmp/x/.satt/state/records/S1.approval ../other/.SATT/State/records/x; do
+  ap_guard 2 "the file guard refuses $_ap_g, another checkout's approvals" Write "$_ap_g"
+done
+ap_guard 0 "  but not another checkout's .satt/state/summary.txt" Write ../other-worktree/.satt/state/summary.txt
+mv "$_ap/.claude/hooks/record-paths.sh" "$work/record-paths.off"
+ap_guard 2 "without record-paths.sh the file guard refuses a write" Write .git/config
+expect_line "  saying how to put it back" "git checkout HEAD -- .claude/hooks/record-paths.sh" "$out"
+ap_guard 0 "  but one that puts it back only asks" Write .claude/hooks/record-paths.sh
+expect_line "  with the question" '"permissionDecision":"ask"' "$out"
+mv "$work/record-paths.off" "$_ap/.claude/hooks/record-paths.sh"
+ap_guard 0 "  but not .git/info/exclude" Write .git/info/exclude
+ap_guard 0 "  nor .gitignore" Write .gitignore
+ap_guard 0 "  nor .githooks/x, which asks" Write .githooks/pre-commit
+expect_line "  with the question" '"permissionDecision":"ask"' "$out"
+ap_guard 2 "director/ is still refused" Write director/notes.md
+
+# 7. The wiring, and forms bash 3.2 and BSD tools lack.
+wiring="$(awk '/^    "[A-Za-z]+": \[/ { ev = $1; m = ""; gsub(/[":]/, "", ev) } /"matcher"/ { split($0, a, "\""); m = a[4] }
+  /record-approval\.sh|record-watch\.sh|guard-authority\.sh/ { n = split($0, b, "/"); c = b[n]; gsub(/[",]/, "", c); gsub(/\\/, "", c); print ev ";" m ";" c }' "$src/framework/.claude/settings.json")"
+grep -q 'record-paths\.sh' "$src/framework/.claude/settings.json" && bad "settings.json runs record-paths.sh, which is sourced, not a hook" || ok "record-paths.sh is sourced by the hooks, not wired as one"
+_ap_want="UserPromptSubmit;;record-approval.sh prompt
+PreToolUse;Edit|Write|MultiEdit|NotebookEdit;guard-authority.sh
+PreToolUse;ScheduleWakeup|CronCreate|CronUpdate|SendMessage|RemoteTrigger|mcp__.*(send_message|scheduled_task).*;record-approval.sh outgoing
+PostToolUse;Edit|Write|MultiEdit|NotebookEdit;record-watch.sh
+PostToolUse;Bash|PowerShell;record-watch.sh
+PostToolUse;AskUserQuestion;record-approval.sh dialog
+PostToolUseFailure;Bash|PowerShell;record-watch.sh
+Stop;;record-approval.sh stop"
+[ "$wiring" = "$_ap_want" ] && ok "settings.json wires the approval hook, the watch and the file guard to their events" \
+  || bad "settings.json wires the approval hook, the watch and the file guard to their events" "$wiring"
+grep -qF '"Bash(bash tools/records.sh approve*)"' "$src/framework/.claude/settings.json" && grep -qF '"PowerShell(bash tools/records.sh approve*)"' "$src/framework/.claude/settings.json" \
+  && ok "settings.json denies records.sh approve in Bash and PowerShell" || bad "settings.json denies records.sh approve in Bash and PowerShell"
+bash4=$(grep -nE '^[^#]*(\$\{[A-Za-z_0-9]+(\[[^]]*\])?(,,|\^\^)\}|(declare|local|typeset) +-[a-zA-Z]*A|(^|[;&| ])(mapfile|readarray) +|(^|[;&| ])coproc +[A-Za-z]|[[:space:]]\|&[[:space:]]|\$\{[A-Za-z_0-9@*]+(\[[^]]*\])?: -[0-9]|stat +-c|date +-d|sed +-i|readlink +-f|-printf|-delete|EPOCHSECONDS|%\(|\bjq\b|python|node )' \
+  "$src/framework/.claude/hooks/record-approval.sh" "$src/framework/.claude/hooks/record-watch.sh" "$src/framework/.claude/hooks/guard-authority.sh" \
+  "$src/framework/.claude/hooks/record-paths.sh" || true)
+[ -z "$bash4" ] && ok "the approval hook, the watch and the file guard use no bash 4 form, no GNU-only flag and no jq, Python or Node" \
+  || bad "the approval hook, the watch and the file guard use no bash 4 form, no GNU-only flag and no jq, Python or Node" "$bash4"
+PATH="$_rg_path"
 
 # --- .NET, where the SDK is installed -----------------------------------------------------------
 if [ "$dotnet_sdk" -eq 1 ]; then

@@ -2,6 +2,11 @@
 # SaaSAllTheThings pre-commit hook · framework-owned: replaced on upgrade.
 # `bash tools/setup-clone.sh` installs a small hook in .git/hooks that runs this file.
 #
+# First of all, on every commit but a prototype's, it runs the records gate, `bash tools/records.sh check`: a staged
+# change to the PRD, the decisions, an ADR that is more than proposed, a confirmed user story, an item or the [records],
+# [approval] and [deploy] settings that no approval of the human's covers blocks the commit, and it names the lines and what to
+# do. It comes before the scan and the check, so a refused commit waits for neither, and it needs only git and awk.
+#
 # On every commit, whatever is staged, it scans for secrets (the check's secrets rule, run alone as
 # `bash tools/check.sh --secrets`), so a token pasted into a page, a script or a record is caught
 # before it enters history. A scan that can't run blocks the commit. When the commit stages a path the check
@@ -9,7 +14,9 @@
 # runs the full tier, such as a [tests] full-when folder), it also runs the project check, with --if-changed, in
 # the tier `bash tools/check.sh --due` names: the full tier when it's due, the fast tier otherwise, and says which
 # and why. A pass of the same files, a builder's for one, is reused, so no second run starts
-# (.satt/rules.md › Running the check). The check covers the working tree, so commit what you checked.
+# (.satt/rules.md › Running the check). The check covers the working tree, so commit what you checked. Only the ADRs are
+# read as they are staged (CHECK_ADRS=staged), in the scan and in the check: an accepted ADR excuses a violation in a
+# commit only when the commit, or the history before it, holds that ADR.
 #
 # In a prototype (a linked worktree on a proto/ branch with PROTOTYPE.md at its root, which is what
 # `bash tools/prototype.sh here` says; .satt/procedures/prototype.md), tried outside the loop, the project
@@ -29,6 +36,17 @@ fi
 # tools/prototype.sh is the one place that says what a prototype is.
 prototype=0
 [ -f tools/prototype.sh ] && bash tools/prototype.sh here >/dev/null 2>&1 && prototype=1
+
+# The records gate: record lines need an approval of the human's (tools/records.sh, which says what is protected). A
+# prototype's lines reach main only through the harvest, so they aren't judged here. When the install manifest lists
+# tools/records.sh and it is gone, the commit is refused: deleting the gate doesn't turn it off.
+if [ "$prototype" -eq 0 ] && [ -f tools/records.sh ]; then
+  bash tools/records.sh check --staged || exit 1
+elif [ "$prototype" -eq 0 ] && grep -qE '(^|[[:space:]])tools/records\.sh[[:space:]]*$' .satt/manifest 2>/dev/null; then
+  echo "records: tools/records.sh is missing, and SaaSAllTheThings installed it (.satt/manifest), so the records gate can't run and the commit is refused."
+  echo "records: restore it with 'git checkout HEAD -- tools/records.sh' (or upgrade SaaSAllTheThings, which installs it again), then commit again."
+  exit 1
+fi
 
 [ -f tools/check.sh ] || [ "$prototype" -eq 1 ] || exit 0
 
@@ -63,7 +81,7 @@ fi
 # The secrets scan doesn't wait for the check: a commit of most Markdown starts no check, and a pass the
 # check reuses (--if-changed) never looked at a Markdown file. The scan takes a second.
 echo "pre-commit: scanning for secrets"
-secrets_out="$(bash tools/check.sh --secrets 2>&1)"
+secrets_out="$(CHECK_ADRS=staged bash tools/check.sh --secrets 2>&1)"
 status=$?
 if [ "$status" -ne 0 ]; then
   printf '%s\n' "$secrets_out"
@@ -98,7 +116,7 @@ case "$due" in
   *) tier=full; why="'bash tools/check.sh --due' gave no answer" ;;
 esac
 echo "pre-commit: running the project check, $tier tier: $why"
-bash tools/check.sh --"$tier" --if-changed
+CHECK_ADRS=staged bash tools/check.sh --"$tier" --if-changed
 status=$?
 if [ "$status" -eq 3 ]; then
   echo "pre-commit: the check couldn't run (the reason is above), so nothing was committed; the staged changes are as they were."
