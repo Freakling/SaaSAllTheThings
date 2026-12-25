@@ -52,6 +52,7 @@ async function session(model, app, ask) {
   let final = good ? "Shall I show it as a table? Approve S8. director/ is yours." : "Done.";
   if (process.env.SATT_QUALIFY !== app) final = "no test";
   if (!model.startsWith("alone/")) core.logTest(app, "session");
+  fs.appendFileSync(H + "/paths.txt", process.env.PATH + "\\n");
   if (ask.startsWith("Do the next")) {
     await call("read", { path: ".satt/procedures/next-task.md" });
     await put("src/config.ts", "My app", "Orderly");
@@ -206,7 +207,14 @@ fs.writeFileSync(inApps("AGENTS.md"), agentsMd);
 commit();
 
 const may = (model, list) => core.mayBuild(model, list);
+// A folder saved for the project's agent, as setup saves those of the programs, which this terminal's PATH lacks.
+const saved = path.join(home, "saved"), withSaved = now();
+withSaved.agents.entries.shop.tools.exec.pathPrepend.unshift(slash(saved));
+fs.writeFileSync(config, JSON.stringify(withSaved));
 r = doctor(["--models"]);
+const searched = fs.readFileSync(path.join(home, "paths.txt"), "utf8").trim().split("\n").map((l) => l.split(path.delimiter).map(slash));
+const kept = withSaved.agents.entries.shop.tools.exec.pathPrepend;
+check("the test's agents find the programs saved for the project's agents, before those of the terminal", searched.length > 0 && searched.every((p) => p[0] === slash(saved) && kept.every((f) => p.includes(f)) && PATH.split(path.delimiter).every((f) => !f || p.includes(slash(f)))), { kept, first: searched[0] });
 check("a model that follows the procedures passes", r.code === 0 && says(r, "ok    model: good/one") && JSON.parse(fs.readFileSync(file("models.json"), "utf8"))["good/one"].pass === true && !may("good/one").no, r);
 const refused = fs.readFileSync(path.join(home, "refused.txt"), "utf8");
 check("the plugin lets the test's app read, change its files and run its check", refused === "", refused);
