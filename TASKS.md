@@ -4,9 +4,16 @@ This is SaaSAllTheThings' own work queue, for developing the framework itself. I
 
 Item format: `framework/.satt/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T71 · B22 · R1
+**Next IDs:** T71 · B23 · R1
 
 ## Queue
+
+### B22 · The doctor's model test crashes when Windows still holds its temporary folder · done · S · agent · med
+- Touches: framework/.openclaw/openclaw.mjs, framework/.openclaw/qualify.mjs, tests/openclaw-scripts.mjs, CHANGELOG.md, TASKS.md
+- Repro: on Windows, run `node .openclaw/doctor.mjs --model <model>` and let a session hang until the time limit → expected: it counts as a missed try and the test goes on / actual: the test stopped with `EPERM, Permission denied` and gave no result
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development B115
 
 ### T70 · Merging a pull request asks first · done · S · agent
 - Touches: framework/.claude/hooks/guard-commands.sh, framework/.satt/rules.md, README.md, selftest.sh, CHANGELOG.md, TASKS.md
