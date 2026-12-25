@@ -2,7 +2,7 @@
 
 Each entry lists what changed. An entry that requires changes to an app's own files (AGENTS.md, TASKS.md, the PRD, `tools/check.cfg`) ends with **Upgrade steps**, which onboarding carries out during an upgrade.
 
-## Unreleased
+## 0.20.0 (2026-12-25)
 
 - **When an approved summary is only partly written, the notice says so.** It says that the approval is in place and lists the approved lines that are still missing. Before, it said that no approval covered the lines, and the assistant could take them out again. Lines without an approval are reported as before.
   - **Upgrade steps:** none.
