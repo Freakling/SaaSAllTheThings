@@ -295,7 +295,8 @@ check("a folder with two frameworks keeps this one's guards", await byGuard(type
 const mixed = (await hooks.before_prompt_build({}, { agentId: "both" }))?.appendSystemContext ?? "";
 check("and its text holds this framework's rules only, under its own name", mixed.startsWith("# SaaSAllTheThings project:") && mixed.includes("## .satt/rules.md\n\nrules of .satt") && !mixed.includes("rules of .app-director"), mixed);
 check("the plugin registers hooks and nothing with a name another plugin could hold", entry.id === "saas-all-the-things" && registered.every((r) => r === "on") && registered.length > 0, registered);
-check("the prompt hook adds the context for the project's agent only", (await hooks.before_prompt_build({}, { agentId: "a" }))?.appendSystemContext.startsWith("# SaaSAllTheThings project:")
+check("the prompt hook adds the context for the project's agent only", (await hooks.before_prompt_build({}, { agentId: "a", workspaceDir: "/ws/a" }))?.appendSystemContext.startsWith("# SaaSAllTheThings project:")
+  && (await hooks.before_prompt_build({}, { agentId: "a", workspaceDir: "/ws/a" })).appendSystemContext.includes("`/ws/a`")
   && (await hooks.before_prompt_build({}, { agentId: "b" })) === undefined);
 
 for (const c of ["git grep -n x", "git --no-pager log -5 --oneline", "git diff HEAD -- src", "rg -n x src", "cat AGENTS.md", "Get-Content src/a.ts", "Select-String -Path src/*.ts -Pattern x", "git show HEAD:AGENTS.md", "git log --pretty=oneline"]) check(`reads only: ${c}`, readsOnly(c));
@@ -327,6 +328,15 @@ const told0 = sessionContext(app, "ddd", ["ddd", "ddd-builder", "ddd-reviewer", 
 check("the project's agent is told which agents it can start", told0.includes('"ddd-builder"') && told0.includes('"ddd-reviewer"') && !told0.includes('"ddd-researcher"'));
 const role = sessionContext(app, "ddd-reviewer", []);
 check("a role's agent gets its instructions first", role.indexOf("review.md` and follow it exactly") > 0 && role.indexOf("review.md` and follow it exactly") < role.indexOf("## Skills") && !role.includes("tools: Read"));
+
+// Where files go: the agent's own folder for temporary ones, the project for all else, and nothing in a memory outside it.
+const space = path.join(claw, "workspace-ddd"), tells = (id, dir = space) => sessionContext(app, id, [], {}, 200000, dir).split("## AGENTS.md")[0];
+check("the project's agent and the builder are told their own folder is for temporary files", ["ddd", "ddd-builder"].every((id) => tells(id).includes(`go in your own folder, \`${space.replace(/\\/g, "/")}\``) && tells(id).includes("Everything of the app goes in the project")));
+check("the reviewer and the researcher that they write none", ["ddd-reviewer", "ddd-researcher"].every((id) => tells(id).includes("You write no files") && !tells(id).includes("workspace-ddd")));
+check("and all that nothing is remembered outside the project", ["ddd", "ddd-builder", "ddd-reviewer", "ddd-researcher"].every((id) => tells(id).includes("Nothing about the project is remembered outside it")));
+check("a workspace in the project isn't named for them", !tells("ddd", app).includes("your own folder") && tells("ddd", app).includes("a folder outside the project"));
+check("a text cut for a small window still says where files go", sessionContext(app, "ddd", [], {}, 32768, space).includes("go in your own folder"));
+check("a temporary file in that folder passes the guards", (await call("write", { path: path.join(space, "try.mjs"), content: "x" }, { sessionKey: "agent:ddd:main" })) === undefined);
 
 // The human's approval. The contexts are those a gateway of OpenClaw 2026.12.16 gave for each kind of message.
 const sh = (...args) => spawnSync(process.platform === "win32" ? path.join(process.env.ProgramFiles, "Git", "bin", "bash.exe") : "bash", ["tools/records.sh", ...args], { cwd: app, encoding: "utf8" }).stdout;

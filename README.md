@@ -208,8 +208,20 @@ your-app/
 │                               covers; keeps out of director/ and .git; says at session start when the project
 │                               is behind the latest release and which processes outlived the shell that
 │                               started them
-└── .claude/settings.json       permissions, hooks, timeouts
+├── .claude/settings.json       permissions, hooks, timeouts
+│
+│  the framework's, OpenClaw adapter: updated on upgrade
+├── .openclaw/setup.mjs         sets up the project's agents in OpenClaw: yours, the builder, the reviewer, the researcher
+├── .openclaw/programs.mjs      finds the programs the workflow and your app's stack need, such as Git, Node and the .NET SDK
+├── .openclaw/doctor.mjs        checks the setup, and tests whether a model can follow the procedures
+├── .openclaw/plugin/           gives sessions in the project the rules, runs the same guards and records your typed
+│                               approval of a summary; setup.mjs installs it into OpenClaw
+└── .agents/skills/             the same skills, copied from the Claude Code adapter by the installer
 ```
+An app gets the adapters you choose: `install.sh --tools claude` (the default), `openclaw`, `claude,openclaw`, or `none` for the core only. OpenClaw is an AI assistant that runs on a machine and that you chat with; [ONBOARDING.md](ONBOARDING.md) › OpenClaw sets it up.
+
+**Where files go in OpenClaw.** OpenClaw gives each of its agents (an assistant with a name of its own) a folder of its own, called its workspace. SaaSAllTheThings' agents work as they do in Claude Code: your git repository holds the app and all its records, and the workspace, outside the repository, holds only temporary files, such as a script the agent tries something with. Setup turns off OpenClaw's own instruction files and memory search (its way of keeping notes from earlier sessions) for these agents, so what is decided is written in your project and not remembered somewhere else. It also shows you which programs the agents will use. Your other OpenClaw agents stay as they are.
+
 Machine-local and gitignored: `.satt/state/` (check logs, caches and the approvals of record summaries), `.claude/settings.local.json`, `product/ui/captures/`, `tools/ui/node_modules/` and `tools/ui/.auth/` (test users' saved sign-ins).
 
 ### The architecture, briefly

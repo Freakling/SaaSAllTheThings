@@ -955,10 +955,10 @@ else
 fi
 # setup.mjs, doctor.mjs and the model test come with the OpenClaw adapter, and an upgrade keeps them in step.
 _scripts=1
-for _g in openclaw setup doctor qualify; do
+for _g in openclaw programs setup doctor qualify; do
   cmp -s "$src/framework/.openclaw/$_g.mjs" "$claw_app/.openclaw/$_g.mjs" && grep -q "$(printf '\t').openclaw/$_g.mjs$" "$claw_app/.satt/manifest" || _scripts=0
 done
-[ "$_scripts" -eq 1 ] && ok "OpenClaw gets the setup, the doctor and the model test" || bad "OpenClaw gets the setup, the doctor and the model test" "$(ls -A "$claw_app/.openclaw" 2>&1)"
+[ "$_scripts" -eq 1 ] && ok "OpenClaw gets the setup, the programs list, the doctor and the model test" || bad "OpenClaw gets the setup, the programs list, the doctor and the model test" "$(ls -A "$claw_app/.openclaw" 2>&1)"
 rm "$claw_app/.openclaw/doctor.mjs"
 grep -v "$(printf '\t').openclaw/qualify.mjs$" "$claw_app/.satt/manifest" > "$work/manifest-claw" && cp "$work/manifest-claw" "$claw_app/.satt/manifest"
 rm "$claw_app/.openclaw/qualify.mjs"

@@ -4,9 +4,16 @@ This is SaaSAllTheThings' own work queue, for developing the framework itself. I
 
 Item format: `framework/.satt/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T68 · B11 · R1
+**Next IDs:** T69 · B11 · R1
 
 ## Queue
+
+### T68 · In OpenClaw: a workspace for temporary files, no memory, and programs the agents can find · done · L · agent · high
+- Touches: framework/.openclaw/setup.mjs, doctor.mjs, openclaw.mjs, programs.mjs, plugin/core.js and plugin/index.js, ONBOARDING.md, README.md, PRIVACY.md, tests/openclaw-plugin.mjs, tests/openclaw-scripts.mjs, selftest.sh, CHANGELOG.md, TASKS.md
+- Done when: setup fills each project agent's workspace with short files of ours, keeps a file that is already there, and turns off OpenClaw's instruction files and memory search for these agents only (test) · the agents are told that temporary files go in their workspace and everything of the app in the project (test) · setup finds the programs the workflow and the app's stack need, such as .NET, Node and the Azure CLI, lists them with their folders, and saves the folders for these agents, keeping any already set (test) · the doctor names a program an agent can't run, the stack's toolchain as an agent finds it, a leftover first-run file and a setting that differs, each with its fix (test) · onboarding shows the user the programs and has them confirm (check) · in a real OpenClaw with default settings and only Windows' own PATH, an agent runs `bash tools/records.sh`, puts a temporary script in its workspace and leaves git status clean (check) · the selftest passes (check)
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development T387
 
 ### B10 · A long script outlasts the command guard and runs unjudged · done · M · agent · high
 - Touches: framework/.claude/hooks/guard-commands.sh, selftest.sh, CHANGELOG.md, TASKS.md

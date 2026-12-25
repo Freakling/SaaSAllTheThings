@@ -1,4 +1,4 @@
-// SaaSAllTheThings for OpenClaw: checks the setup, the check's toolchain and the models. framework-owned: replaced on
+// SaaSAllTheThings for OpenClaw: checks the setup, the programs the agents find and the models. framework-owned: replaced on
 // upgrade.
 //
 //   node .openclaw/doctor.mjs                     checks everything; each problem comes with its fix
@@ -13,11 +13,11 @@
 // --openclaw <openclaw.mjs> names the program when `openclaw` isn't on the PATH.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { ROOT, json, openclaw, options, slash } from "./openclaw.mjs";
-import { agentsOf, roleOf, runBash, stateDir } from "./plugin/core.js";
+import { ROOT, WORKSPACE_FILES, inside, json, openclaw, options, slash } from "./openclaw.mjs";
+import { agentsOf, expandHome, roleOf, stateDir } from "./plugin/core.js";
+import { agentToolchain, missing } from "./programs.mjs";
 import { SCENARIOS, qualify } from "./qualify.mjs";
 
 const opt = options(["model", "build-anyway", "openclaw"], ["models", "accept-identity"]);
@@ -26,9 +26,8 @@ const KEEP = path.join(stateDir(), "saas-all-the-things");
 const read = (name) => { try { return JSON.parse(fs.readFileSync(path.join(KEEP, name), "utf8")); } catch { return {}; } };
 const save = (name, value) => { fs.mkdirSync(KEEP, { recursive: true }); fs.writeFileSync(path.join(KEEP, name), JSON.stringify(value, null, 2) + "\n"); };
 const git = (...args) => spawnSync("git", args, { cwd: ROOT, encoding: "utf8", windowsHide: true }).stdout?.trimEnd() ?? "";
-const real = (p) => path.resolve(String(p).replace(/^~(?=$|[/\\])/, os.homedir()));
+const real = (p) => path.resolve(expandHome(String(p)));
 const samePath = (a, b) => (process.platform === "win32" ? real(a).toLowerCase() === real(b).toLowerCase() : real(a) === real(b));
-const inside = (file) => { const rel = path.relative(ROOT, real(file)); return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel)); };
 
 let failed = 0, warned = 0;
 const ok = (text) => console.log(`  ok    ${text}`);
@@ -52,20 +51,6 @@ const settings = json(run(["config", "get", "plugins", "--json"]))?.entries?.["s
 const agents = agentsOf({ agents: config });
 const defaults = config.defaults ?? {};
 
-// The stack's toolchain, found the way tools/check.sh finds it: the profile of the stack tools/check.cfg › [project]
-// names, and that profile's own stack_toolchain. A stack of none needs nothing, and a .NET app is the one that needs .NET.
-const TOOLCHAIN = `. tools/cfg.sh || exit 3
-profile="tools/stacks/$cfg_stack.sh"
-if [ "$cfg_stack_invalid" -eq 1 ] || [ ! -f "$profile" ]; then echo "tools/check.cfg names the stack '$cfg_stack', which has no profile in tools/stacks/"; exit 4; fi
-. "$profile" && stack_toolchain`;
-const tools = await runBash(ROOT, ["-c", TOOLCHAIN], "", 60000);
-const said = (tools.out ?? "").trim().split("\n").pop().replace(/^check: /, "") || tools.why || `exit ${tools.code}`;
-if (tools.code === 0) ok(`toolchain: ${said}`);
-else fail(`toolchain: ${said}`, "install what the stack needs for the user OpenClaw runs as, or correct tools/check.cfg, then run bash tools/setup-clone.sh");
-// The check compiles infra/ only when the app has Bicep and the machine has its compiler; without one it says so and passes.
-const bicep = ["infra", "infra/env"].some((d) => fs.existsSync(path.join(ROOT, d)) && fs.readdirSync(path.join(ROOT, d)).some((f) => /\.bicep(param)?$/.test(f)));
-if (bicep && (await runBash(ROOT, ["-c", "command -v bicep || command -v az"], "", 60000)).code !== 0) warn("Bicep: neither bicep nor az is here, so the check leaves infra/ uncompiled", "install the Bicep CLI, or the Azure CLI");
-
 // The agents
 const here = agents.filter((a) => (a.cwd ?? defaults.cwd) && samePath(a.cwd ?? defaults.cwd, ROOT));
 const mains = here.filter((a) => !roleOf(a.id));
@@ -79,6 +64,34 @@ for (const main of mains) {
 const wrong = here.filter((a) => { const w = a.workspace ?? defaults.workspace; return w && inside(w); }).map((a) => a.id);
 if (wrong.length) fail(`the workspace of ${wrong.join(", ")} is inside the project, where OpenClaw would keep its own files`, SETUP);
 else if (here.length) ok("workspace: outside the project");
+for (const a of here) {
+  const dir = real(a.workspace ?? defaults.workspace ?? path.join(stateDir(), `workspace-${a.id}`));
+  const differs = [a.contextInjection !== "never" && 'contextInjection isn\'t "never"', a.memory?.search?.enabled !== false && "memory.search.enabled isn't false"].filter(Boolean);
+  if (differs.length) fail(`settings: OpenClaw gives ${a.id} its own instruction files or memory beside the project's: ${differs.join(", ")}`, SETUP);
+  const first = path.join(dir, "BOOTSTRAP.md"), gone = WORKSPACE_FILES.filter((f) => !fs.existsSync(path.join(dir, f)));
+  if (fs.existsSync(first)) fail(`workspace: OpenClaw's first-run task is left in ${slash(first)}, and ${a.id} is told to follow it`, "delete that file");
+  if (gone.length && !inside(dir)) fail(`workspace: ${gone.join(", ")} missing in ${slash(dir)}, so OpenClaw would make its own files there`, SETUP);
+}
+
+// Each program, and the stack's toolchain, as an agent finds it: in the folders saved for it, then in the system's, not in
+// this terminal's PATH.
+const everyone = json(run(["config", "get", "tools", "--json"]))?.exec?.pathPrepend ?? [];
+const sets = new Map(); // the folders → the agents that have them
+for (const a of here) { const key = JSON.stringify(a.tools?.exec?.pathPrepend ?? everyone); sets.set(key, [...(sets.get(key) ?? []), a.id]); }
+// The check compiles infra/ only when the app has Bicep and the machine has its compiler; without one it says so and passes.
+const bicep = ["infra", "infra/env"].some((d) => fs.existsSync(path.join(ROOT, d)) && fs.readdirSync(path.join(ROOT, d)).some((f) => /\.bicep(param)?$/.test(f)));
+let uncompiled = false;
+for (const [key, ids] of sets.size ? sets : [[JSON.stringify(everyone), []]]) {
+  const folders = JSON.parse(key), tools = await agentToolchain(folders), which = sets.size > 1 ? ` (${ids.join(", ")})` : "";
+  if (tools.ok) ok(`toolchain: ${tools.said}${which}`);
+  else fail(`toolchain: ${tools.said}${which}`, `install what the stack needs for the user OpenClaw runs as, or correct tools/check.cfg, then run bash tools/setup-clone.sh; ${SETUP}`);
+  if (!ids.length) continue;
+  const lacks = missing(folders), needed = lacks.filter((p) => !p.optional), rest = lacks.filter((p) => p.optional).map((p) => p.name);
+  for (const p of needed) fail(`programs: ${ids.join(", ")} can't run ${p.name}`, `install it if this machine lacks it (${p.get}); then ${SETUP}`);
+  if (!needed.length) ok(`programs: ${ids.join(", ")} can run all that are needed${rest.length ? ` (not ${rest.join(" or ")}, which ${rest.length > 1 ? "are" : "is"} optional)` : ""}`);
+  uncompiled ||= rest.includes("az") && rest.includes("bicep");
+}
+if (bicep && uncompiled) warn("Bicep: neither bicep nor az is here, so the check leaves infra/ uncompiled", "install the Bicep CLI, or the Azure CLI");
 const OWN = ["SOUL.md", "IDENTITY.md", "USER.md", "TOOLS.md", "HEARTBEAT.md", "BOOTSTRAP.md", "MEMORY.md"].filter((f) => fs.existsSync(path.join(ROOT, f)));
 if (OWN.length) fail(`files OpenClaw keeps for an agent are in the project: ${OWN.join(", ")}`, "look at each, and move or delete those that aren't the app's own");
 
