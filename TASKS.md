@@ -4,9 +4,16 @@ This is SaaSAllTheThings' own work queue, for developing the framework itself. I
 
 Item format: `framework/.satt/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T70 · B14 · R1
+**Next IDs:** T70 · B15 · R1
 
 ## Queue
+
+### B14 · The prototype procedure doesn't say how to open a prototype's session in OpenClaw · done · S · agent · low
+- Touches: framework/.satt/procedures/prototype.md, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: in OpenClaw, ask for `/prototype quick-add` and follow Start, step 4 → expected: the steps to talk to an agent in the new folder / actual: it named Claude Code only, and the plugin refuses a session started in another folder
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development B95
 
 ### B13 · The doctor's model test runs without the programs setup saved · done · XS · agent · low
 - Touches: framework/.openclaw/doctor.mjs, framework/.openclaw/qualify.mjs, tests/openclaw-scripts.mjs, CHANGELOG.md, TASKS.md
