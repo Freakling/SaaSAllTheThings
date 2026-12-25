@@ -4,9 +4,16 @@ This is SaaSAllTheThings' own work queue, for developing the framework itself. I
 
 Item format: `framework/.satt/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T67 · B4 · R1
+**Next IDs:** T68 · B4 · R1
 
 ## Queue
+
+### T67 · The builder, the reviewer and the researcher are OpenClaw agents, and a doctor checks the setup and tests the model · done · M · agent
+- Touches: framework/.openclaw/setup.mjs (new), framework/.openclaw/doctor.mjs (new), framework/.openclaw/qualify.mjs (new), framework/.openclaw/openclaw.mjs (new), framework/.openclaw/plugin/core.js, framework/.satt/procedures/next-task.md, framework/.satt/procedures/refresh-model-sizing.md, framework/.satt/procedures/design.md, framework/.satt/rules.md, skills/saas-design-session/references/, project/AGENTS.md, tests/openclaw-scripts.mjs (new), selftest.sh, CHANGELOG.md, TASKS.md
+- Done when: setup makes the builder, the reviewer and the researcher as OpenClaw agents, and the last two can't write (test) · the doctor names each problem with its fix, the stack's toolchain included, and tests a model on this framework's own procedures; a model that fails can't change files unless the user overrides it (test) · the selftest passes (check)
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development T376
 
 ### T66 · The installer takes the assistants to install for, and OpenClaw gets a plugin for the rules, guards and approvals · done · L · agent
 - Touches: install.sh, framework/.openclaw/plugin/ (new), framework/.claude/hooks/guard-authority.sh, framework/.claude/hooks/guard-commands.sh, framework/.claude/settings.json, framework/tools/prototype.sh, tests/openclaw-plugin.mjs (new), selftest.sh, README.md, .claude/CLAUDE.md, CHANGELOG.md, TASKS.md

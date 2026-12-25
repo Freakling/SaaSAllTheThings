@@ -171,8 +171,8 @@ function endTree(child) {
 }
 
 // Starts bash in the project with these arguments, and resolves to its exit code and output, or to why there is none. One
-// that takes longer than GUARD_MS is ended with all it started, and isn't waited for.
-function runBash(root, args, input = "") {
+// that takes longer than ms is ended with all it started, and isn't waited for. doctor.mjs asks for the toolchain with it.
+export function runBash(root, args, input = "", ms = GUARD_MS) {
   return new Promise((resolve) => {
     let out = "", child, timer;
     const end = (result) => { clearTimeout(timer); resolve(result); };
@@ -182,7 +182,7 @@ function runBash(root, args, input = "") {
     } catch (e) {
       return end({ why: e.message });
     }
-    timer = setTimeout(() => { endTree(child); child.stdout.destroy(); child.stderr.destroy(); end({ why: "it took too long" }); }, GUARD_MS);
+    timer = setTimeout(() => { endTree(child); child.stdout.destroy(); child.stderr.destroy(); end({ why: "it took too long" }); }, ms);
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (out += d));
     child.on("error", (e) => end({ why: e.message }));

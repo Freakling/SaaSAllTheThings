@@ -953,6 +953,29 @@ if command -v node >/dev/null 2>&1; then
 else
   printf '  skip  the OpenClaw plugin (needs Node)\n'
 fi
+# setup.mjs, doctor.mjs and the model test come with the OpenClaw adapter, and an upgrade keeps them in step.
+_scripts=1
+for _g in openclaw setup doctor qualify; do
+  cmp -s "$src/framework/.openclaw/$_g.mjs" "$claw_app/.openclaw/$_g.mjs" && grep -q "$(printf '\t').openclaw/$_g.mjs$" "$claw_app/.satt/manifest" || _scripts=0
+done
+[ "$_scripts" -eq 1 ] && ok "OpenClaw gets the setup, the doctor and the model test" || bad "OpenClaw gets the setup, the doctor and the model test" "$(ls -A "$claw_app/.openclaw" 2>&1)"
+rm "$claw_app/.openclaw/doctor.mjs"
+grep -v "$(printf '\t').openclaw/qualify.mjs$" "$claw_app/.satt/manifest" > "$work/manifest-claw" && cp "$work/manifest-claw" "$claw_app/.satt/manifest"
+rm "$claw_app/.openclaw/qualify.mjs"
+out="$(bash "$src/install.sh" "$claw_app" 2>&1)"
+cmp -s "$src/framework/.openclaw/doctor.mjs" "$claw_app/.openclaw/doctor.mjs" && cmp -s "$src/framework/.openclaw/qualify.mjs" "$claw_app/.openclaw/qualify.mjs" \
+  && ok "an upgrade puts back a missing script and adds a new one" || bad "an upgrade puts back a missing script and adds a new one" "$out"
+if command -v node >/dev/null 2>&1; then
+  scripts_app="$work/scripts-claw"; new_repo "$scripts_app"
+  bash "$src/install.sh" --tools openclaw "$scripts_app" >/dev/null 2>&1; mkdir -p "$scripts_app/director"
+  out="$(node "$src/tests/openclaw-scripts.mjs" "$scripts_app" 2>&1)"; _rc=$?
+  printf '%s\n' "$out" | grep -E '^  ok ' || true
+  _n="$(printf '%s\n' "$out" | grep -c '^  ok ')"; passed=$((passed + _n))
+  [ "$_rc" -eq 0 ] && [ "$_n" -gt 0 ] && ok "the OpenClaw setup, doctor and model test work, against a stand-in for OpenClaw" \
+    || bad "the OpenClaw setup, doctor and model test work, against a stand-in for OpenClaw" "$(printf '%s\n' "$out" | grep -v '^  ok ')"
+else
+  printf '  skip  the OpenClaw setup and doctor (needs Node)\n'
+fi
 plain_app="$work/tools-default"; new_repo "$plain_app"
 out="$(bash "$src/install.sh" "$plain_app" 2>&1)"
 [ -f "$plain_app/.claude/settings.json" ] && [ -f "$plain_app/CLAUDE.md" ] && [ ! -e "$plain_app/.agents" ] && [ ! -e "$plain_app/.openclaw" ] \

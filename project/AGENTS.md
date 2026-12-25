@@ -43,4 +43,5 @@ Examples:
 - No git remote: never push.
 - UI / screen layout: director designs (director/ui/), agent builds
 - Model sizing: on
+- Model sizing for OpenClaw: on, with the same five entries as `provider/model`, such as openai/gpt-5.4
 -->
