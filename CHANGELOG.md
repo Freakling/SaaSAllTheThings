@@ -10,6 +10,12 @@ Each entry lists what changed. An entry that requires changes to an app's own fi
   - **Upgrade steps:** none.
 - **The prototype procedure covers OpenClaw.** It says how to give a prototype agents of its own, so that you can talk to one in the prototype's folder, and how to remove them when the prototype is removed.
   - **Upgrade steps:** none.
+- **In OpenClaw on Windows, a script started by its path is refused.** Windows doesn't run a `.sh` file that way: it prints nothing and ends cleanly, which a model can take for a passed check. The agent is now told to type `bash tools/check.sh` instead.
+  - **Upgrade steps:** none for Claude Code. In a project that uses OpenClaw, run `node .openclaw/setup.mjs --apply` and then `openclaw gateway restart`, since the plugin holds copies of these files.
+- **In OpenClaw, agents no longer get stuck on a `cd` to the folder they are already in.** OpenClaw refuses such a command even when you approve it. The agent now gets the command to run instead, and every agent is told from the start how to run commands.
+  - **Upgrade steps:** none for Claude Code. In a project that uses OpenClaw, run `node .openclaw/setup.mjs --apply` and then `openclaw gateway restart`, since the plugin holds copies of these files.
+- **In OpenClaw on Windows, the agent knows how to write the `Approved:` line of a commit.** PowerShell splits a message at its double quotes, so the commit failed. The agent is now shown the form that arrives unchanged.
+  - **Upgrade steps:** none for Claude Code. In a project that uses OpenClaw, run `node .openclaw/setup.mjs --apply` and then `openclaw gateway restart`, since the plugin holds copies of these files.
 
 ## 0.19.0 (2026-12-25)
 

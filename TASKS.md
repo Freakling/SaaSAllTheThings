@@ -4,9 +4,30 @@ This is SaaSAllTheThings' own work queue, for developing the framework itself. I
 
 Item format: `framework/.satt/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T70 · B15 · R1
+**Next IDs:** T70 · B18 · R1
 
 ## Queue
+
+### B17 · In OpenClaw on Windows, nothing tells the agent how to write the Approved line in PowerShell · done · S · agent · med
+- Touches: framework/.openclaw/plugin/core.js, tests/openclaw-plugin.mjs, CHANGELOG.md, TASKS.md
+- Repro: in OpenClaw on Windows, commit approved lines with the `Approved:` line quoted as in Bash → expected: the commit goes through / actual: PowerShell split the line at its inner quotes and git failed with a pathspec error
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development B108
+
+### B16 · In OpenClaw, agents get stuck on `cd <folder> && bash tools/check.sh` · done · S · agent · med
+- Touches: framework/.openclaw/plugin/core.js, tests/openclaw-plugin.mjs, CHANGELOG.md, TASKS.md
+- Repro: an OpenClaw agent in its project's folder runs `cd <that folder> && bash tools/check.sh` → expected: it is told that it is already in the folder and to run `bash tools/check.sh` alone / actual: OpenClaw answered "approval cannot safely bind this command", also when the human would have said yes
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development B111
+
+### B15 · In OpenClaw on Windows, running a script by its path looks like a pass · done · S · agent · med
+- Touches: framework/.openclaw/plugin/core.js, tests/openclaw-plugin.mjs, CHANGELOG.md, TASKS.md
+- Repro: on Windows, an OpenClaw agent runs `tools\check.sh` by its path, with no `bash` in front → expected: the call is refused, with `bash tools/check.sh` as the command to use / actual: it printed nothing and ended cleanly, which the model reported as a pass
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development B112
 
 ### B14 · The prototype procedure doesn't say how to open a prototype's session in OpenClaw · done · S · agent · low
 - Touches: framework/.satt/procedures/prototype.md, selftest.sh, CHANGELOG.md, TASKS.md
