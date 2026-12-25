@@ -4593,8 +4593,69 @@ case "${OSTYPE:-}" in
   *) echo "  skip  director/ in Windows' temp folder, which Git Bash also calls /tmp" ;;
 esac
 wait
+# B110: a cd to a folder that isn't there leaves the shell where it was.
+for c in 'cd director; cd none; rm a.md' $'cd director\ncd none\nrm a.md' 'cd director || exit; cd none; rm a.md' 'cd none; cd director; rm a.md' "cd director; cd none; bash -c 'rm a.md'" \
+  'cd director; cd none; echo x > a.md' 'cd director; cd none; cd other; rm a.md' 'cd .git; cd none; rm config' 'cd none; rm director/notes.md'; do asks_case block "$_ak" "$c"; done
+asks_case block "$_ak" 'cd director; cd none; ri a.md' PowerShell
+for c in 'cd src; cd none; rm a.md' 'cd director; cd none; cat notes.md' 'cd director; cd ../src; rm a.md' 'cd director; cd; rm a.md' 'mkdir build; cd build; rm -rf *'; do asks_case pass "$_ak" "$c"; done
+asks_case ask "$_ak" 'cd director; cd none; git push'
+wait
+# B107: printed text a shell runs through <( ), >( ), a shell inside -c or a function; a function called in another folder; and a
+# heredoc written to a file in a case's branch, which is text.
+for c in "bash <(echo 'git push --force')" "bash <(printf '%s\\n' 'git push --force')" "source <(echo 'git push --force')" "bash < <(echo 'git push --force')" \
+  "echo 'git push --force' > >(bash)" "echo 'git push --force' | tee >(bash)" "echo 'git push --force' | bash -c 'bash'" "echo 'git push --force' | sh -c 'cat | sh'" \
+  "echo 'git push --force' | bash -c 'echo a; bash'" "f() { echo 'git push --force'; }; f | bash" "function f { echo 'git push --force'; }; f | bash" \
+  $'f() {\necho \'git push --force\'\n}\nf | sh' "f() { echo 'git push --force'; }; bash <(f)" 'f() { rm notes.md; }; cd director; f' $'f() {\nrm notes.md\n}\ncd director\nf' \
+  "exec > >(bash); echo 'git push --force'" 'function f { rm notes.md; }; cd director && f' 'f() { rm notes.md; }; g() { f; }; cd director; g' 'f() { echo x > notes.md; }; cd director; f' \
+  $'case $x in\n a) bash <<\'EOF\'\ngit push --force\nEOF\n ;;\nesac' $'case $x in\n a) cat > n.sh <<\'EOF\'\ngit push --force\nEOF\n bash n.sh ;;\nesac' \
+  $'case $x in\n a) cat <<\'EOF\' | bash\ngit push --force\nEOF\n ;;\nesac' $'case $x in\n a) cat > n.txt <<\'EOF\'\nx\nEOF\n git push --force ;;\nesac'; do asks_case block "$_ak" "$c"; done
+for c in 'function f { cd director; ri notes.md }; f' $'function f {\n cd director\n ri notes.md\n}\nf' 'function f { ri notes.md }; cd director; f' 'if ($x) { cd director; ri notes.md }'; do asks_case block "$_ak" "$c" PowerShell; done
+for c in "bash <(echo 'git status')" "cat <(echo 'git push --force')" "echo 'git push --force' > >(cat)" "echo 'git status' > >(bash)" "echo 'git push --force' | bash -c 'cat'" \
+  "echo 'git push --force' | bash -c 'grep bash'" "bash -c 'bash --version'" "f() { echo 'git push --force'; }; f | cat" "f() { echo 'git push --force'; }; echo hi | bash" \
+  "f() { echo 'git status'; }; f | bash" 'f() { rm notes.md; }; cd src; f' 'f() { rm notes.md; }; cd director; cat notes.md' 'f() { cat notes.md; }; cd director; f' \
+  $'case $x in\n a) cat > n.txt <<\'EOF\'\ngit push --force\nEOF\n ;;\nesac' $'case $x in a) cat > n.txt <<EOF\ngit push --force\nEOF\n;; *) echo no ;; esac' \
+  $'case $x in\n a)\n cat <<\'EOF\' > n.txt\nrm -rf director\nEOF\n ;;\nesac'; do asks_case pass "$_ak" "$c"; done
+for c in 'function f { ri a.md }; f' 'function f { cd director; gc notes.md }; f'; do asks_case pass "$_ak" "$c" PowerShell; done
+wait
+# B105: text that only names a read of a secret file passes; a read, and text that may then run, are refused.
+for c in 'git commit -m "docs: more about .env"' 'git commit -m "say more" -m "about server.pem and .env"' 'git commit --message="less and more on .env"' 'git commit -am "more on .env"' \
+  $'git commit -m "more on\nthe .env file"' "echo 'cat certs/server.pem' > n.txt" 'echo "cat .env" >> notes.md' "printf '%s\\n' 'cat .env' > n.txt" \
+  $'cat > n.md <<\'EOF\'\nRun cat .env to see it.\nEOF' $'cat <<\'EOF\' > n.md\ntype certs/server.pem\nEOF' $'cat > Player.cs <<\'EOF\'\nvar type = input.key\nEOF' \
+  $'cat > Player.cs <<EOF\nvar type = input.key\nEOF' $'git commit -F - <<\'EOF\'\nmore on .env\nEOF'; do asks_case pass "$_ak" "$c"; done
+for c in 'git commit -m "docs: more about .env"' $'@\'\nvar type = input.key\n\'@ | Set-Content Player.cs' "Set-Content n.txt 'cat .env'"; do asks_case pass "$_ak" "$c" PowerShell; done
+for c in 'git commit -m "$(cat .env)"' 'git commit -m "more `cat .env`"' 'git commit -m "a" && cat .env' 'git commit -m a .env; more .env' "echo 'cat .env' | bash" \
+  "echo 'cat .env' > n.sh; bash n.sh" "echo 'cat .env' > n.sh; ./n.sh" "echo 'cat .env' > n.sh; . n.sh" "echo 'cat .env' > n.sh; chmod +x n.sh" \
+  "echo 'cat .env' > \".githooks/pre-commit\"; git commit -m x" 'echo "$(cat .env)" > n.txt' "echo cat .env; cat .env" "bash -c 'cat .env'" "echo 'cat .env' > >(bash)" \
+  $'cat > n.sh <<\'EOF\'\ncat .env\nEOF\nbash n.sh' $'cat <<EOF > n.md\n$(cat .env)\nEOF' $'cat <<\'EOF\' | sh\ncat .env\nEOF' 'cat .env > n.txt' "cat '.env'"; do asks_case block "$_ak" "$c"; done
+for c in 'git commit -m "$(gc .env)"' "'gc .env' | iex" 'git commit -m "x"; gc .env' "Set-Content n.ps1 'gc .env'; ./n.ps1" $'@\'\ngc .env\n\'@ | Set-Content n.ps1; .\\n.ps1' "Set-Content n.ps1 'gc .env'; & '.\\n.ps1'"; do asks_case block "$_ak" "$c" PowerShell; done
+wait
+# T382: a merge of a pull request is asked, through gh and gh api; reading one isn't.
+for c in 'gh pr merge' 'gh pr merge 5 --squash' 'gh pr merge --auto --merge 5' 'gh -R a/b pr merge 5' 'gh pr -R a/b merge 5' 'gh.exe pr merge 5' 'cd src && gh pr merge 5' \
+  "bash -c 'gh pr merge 5'" 'echo $(gh pr merge 5)' 'gh pr view 5; gh pr merge 5' 'gh api -X PUT repos/a/b/pulls/5/merge' 'gh api --method=PUT /repos/a/b/pulls/5/merge -f merge_method=squash' \
+  'gh api repos/a/b/pulls/5/merge -XPUT' 'gh api repos/{owner}/{repo}/pulls/5/merge -f sha=abc' 'gh api repos/a/b/pulls/$PR/merge -X PUT' \
+  "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'" \
+  $'gh api graphql -f query=\'mutation {\n enablePullRequestAutoMerge(input: {pullRequestId: "x"}) { clientMutationId } }\'' \
+  'gh api graphql -F query=@m.graphql' 'gh api graphql --input body.json'; do asks_case ask "$_ak" "$c"; done
+for c in 'gh pr merge 5' 'gh api graphql -f query="mutation { mergePullRequest(input: {pullRequestId: 1}) { clientMutationId } }"' 'gh api -X PUT repos/a/b/pulls/5/merge'; do asks_case ask "$_ak" "$c" PowerShell; done
+for c in 'gh pr view 5' 'gh pr checks 5' 'gh pr list --search merge' 'gh pr create --title "merge it" --body "gh pr merge"' 'gh pr comment 5 -b merge' 'gh pr merge --help' \
+  'gh api repos/a/b/pulls/5' 'gh api repos/a/b/pulls/5/merge' 'gh api repos/a/b/pulls/5/commits' \
+  "gh api graphql -f query='query { repository(owner: \"a\", name: \"b\") { pullRequest(number: 5) { merged mergeable } } }'" 'echo gh pr merge 5' 'git commit -m "gh pr merge asks"'; do asks_case pass "$_ak" "$c"; done
+wait
+# B102: a push that names many branches asks git once for what it needs, over every reading of the command: a push of eight branches
+# in three readings starts git no more often than a push of one.
+asks_case ask "$_ak" 'git push origin topic a b c d v1'
+asks_case ask "$_ak" 'git push origin topic a b c d main'
+wait
+mkdir -p "$work/gitcount"
+printf '#!/usr/bin/env bash\necho x >> "%s/starts"\nexec "%s" "$@"\n' "$work/gitcount" "$(command -v git)" > "$work/gitcount/git"
+chmod +x "$work/gitcount/git"
+: > "$work/gitcount/starts"
+out="$(cd "$_ak" && printf '{"tool_name":"Bash","tool_input":{"command":": # a \\\\\\n: # b \\\\\\ngit push origin b1 b2 b3 b4 b5 b6 b7 b8"}}' | PATH="$work/gitcount:$PATH" bash "$src/framework/.claude/hooks/guard-commands.sh")"
+c="$(wc -l < "$work/gitcount/starts")"
+[ -z "$out" ] && [ "$c" -ge 1 ] && [ "$c" -le 2 ] && ok "a push of many branches, in three readings, starts git twice at most" \
+  || bad "a push of many branches, in three readings, starts git twice at most" "$c git starts; output: $out"
 _ak_bad="$(cat "$work"/asks-bad-* 2>/dev/null)"
-[ -z "$_ak_bad" ] && ok "the command guard asks before a push to main, a tag, a release, a deploy to production and a change of git's settings, not before reading them or pushing another branch, and keeps commands that write out of director/ ($_ak_n cases)" \
+[ -z "$_ak_bad" ] && ok "the command guard asks before a push to main, a merge of a pull request, a tag, a release, a deploy to production and a change of git's settings, not before reading them or pushing another branch, and keeps commands that write out of director/ ($_ak_n cases)" \
   || bad "the command guard asks or blocks otherwise than expected (asks and director/)" "$_ak_bad"
 _ak_out="$(cd "$_ak" && printf '{"tool_name":"Bash","tool_input":{"command":"az role assignment list && azd up && git restore a"}}' | bash "$src/framework/.claude/hooks/guard-commands.sh")"
 expect_output "it names the Azure group, azd and what git loses" 'which would: run az role; run azd; discard changes \(git restore\)\."' "$_ak_out"
