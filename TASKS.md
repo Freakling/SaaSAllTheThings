@@ -4,9 +4,16 @@ This is SaaSAllTheThings' own work queue, for developing the framework itself. I
 
 Item format: `framework/.satt/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T70 · B12 · R1
+**Next IDs:** T70 · B13 · R1
 
 ## Queue
+
+### B12 · After an approval, the notice says no approval covers lines while they are being written · done · S · agent · low
+- Touches: framework/.claude/hooks/record-watch.sh, framework/tools/records.sh, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: approve a summary, then write only some of its lines → expected: the notice says the approval is in place and which approved lines are still missing / actual: it said that no approval of the human's covers them
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development B109
 
 ### B11 · A command piped into a shell, and a cd in a function or a case, get past the command guard · done · M · agent · high
 - Touches: framework/.claude/hooks/guard-commands.sh, selftest.sh, tests/openclaw-plugin.mjs, CHANGELOG.md, TASKS.md

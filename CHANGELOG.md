@@ -2,6 +2,11 @@
 
 Each entry lists what changed. An entry that requires changes to an app's own files (AGENTS.md, TASKS.md, the PRD, `tools/check.cfg`) ends with **Upgrade steps**, which onboarding carries out during an upgrade.
 
+## Unreleased
+
+- **When an approved summary is only partly written, the notice says so.** It says that the approval is in place and lists the approved lines that are still missing. Before, it said that no approval covered the lines, and the assistant could take them out again. Lines without an approval are reported as before.
+  - **Upgrade steps:** none.
+
 ## 0.19.0 (2026-12-25)
 
 - **SaaSAllTheThings' rules, guards and approvals work in OpenClaw.** The installer adds a plugin in `.openclaw/plugin`. `node .openclaw/setup.mjs --apply` (below) installs it into OpenClaw, which copies it out of the project, away from the files a session edits.
