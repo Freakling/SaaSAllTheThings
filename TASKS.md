@@ -4,9 +4,17 @@ This is SaaSAllTheThings' own work queue, for developing the framework itself. I
 
 Item format: `framework/.satt/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T70 · B11 · R1
+**Next IDs:** T70 · B12 · R1
 
 ## Queue
+
+### B11 · A command piped into a shell, and a cd in a function or a case, get past the command guard · done · M · agent · high
+- Touches: framework/.claude/hooks/guard-commands.sh, selftest.sh, tests/openclaw-plugin.mjs, CHANGELOG.md, TASKS.md
+- Repro: give the command guard `echo 'git push --force' | bash`, `f() { cd director; rm notes.md; }; f`, `case x in x) cd director; rm notes.md;; esac`, `sudo -u x git rebase main`, or the PowerShell command `(cd director); Remove-Item notes.md` → expected: refused / actual: they passed
+- Found in: Director-Driven-Development B101
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development B101
 
 ### T69 · One onboarding for Claude Code and OpenClaw, and dev deploys without a prompt when the director says so · done · M · agent
 - Touches: ONBOARDING.md, README.md, install.sh, framework/.claude/hooks/guard-commands.sh, framework/tools/records.sh, framework/.githooks/pre-commit, framework/.satt/rules.md, framework/.satt/procedures/release.md, skills/saas-design-session/references/rules.md, project/tools/check.cfg, project/AGENTS.md, examples/order-desk/tools/check.cfg, tests/openclaw-plugin.mjs, selftest.sh, CHANGELOG.md, TASKS.md

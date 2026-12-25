@@ -4421,6 +4421,10 @@ for c in 'func azure functionapp publish func-dev-test' 'func azure functionapp 
   'az functionapp deploy -n func-orders-dev --src-path a.zip' 'az functionapp deploy -g rg -n func-orders-dev --src-path a.zip --type startup' 'az functionapp deploy -g rg -n func-orders-dev --src-path' 'az functionapp deploy -g rg --name=func-orders-dev --src-path a.zip' \
   'az functionapp deployment source config-zip -g rg -n func-orders-dev --src https://x/a.zip' 'az functionapp deployment source config -g rg -n func-orders-dev --src a.zip' 'az functionapp deployment slot swap -g rg -n func-orders-dev --slot x' \
   'az functionapp config appsettings set -g rg -n func-orders-dev --settings A=b' 'az functionapp stop -g rg -n func-orders-dev' 'az deployment group create -g rg-orders-dev -f infra/main.bicep' 'az deployment group what-if -g rg-orders-dev -f infra/main.bicep' 'azd deploy -e dev' 'azd up -e func-orders-dev'; do dv ask "$c"; done
+# B101: the exception holds for no deploy that is piped into a shell, or in a group, a function, a case or a wrapper.
+for c in "echo '$_dv_pub' | bash" "printf '%s\n' '$_dv_pub' | sh -s" "bash <<< '$_dv_pub'" "{ echo '$_dv_pub'; } | bash" "{ $_dv_pub; }" "($_dv_pub)" "f() { $_dv_pub; }; f" "case x in x) $_dv_pub;; esac" \
+  "sudo -u x $_dv_pub" "sudo $_dv_pub" "env -u FOO $_dv_pub" "nice -n 5 $_dv_pub" "echo 'az functionapp deploy -g rg -n func-orders-dev --src-path a.zip' | bash"; do dv ask "$c"; done
+dv ask "'$_dv_pub' | bash" PowerShell; dv ask "(cd src); $_dv_pub" PowerShell
 dv ask 'azd deploy -e dev' PowerShell
 dv 'exit 2' "git reset --hard && $_dv_pub"
 wait
@@ -4512,6 +4516,56 @@ for c in '(cd src && ls); rm director/notes.md' '(cd director && (cd art; ls); r
 for c in '(cd director && ls); rm src/a' '(cd director && ls) && (cd src && rm a)' '(cd director; cat notes.md); touch src/b' $'bash <<\'E\'\n(cd director; ls)\nrm src/a\nE' \
   $'(cd director && bash <<\'E\'\ncat notes.md\nE\n); rm src/a' '(cd director; case x in a) ls;; esac); rm src/a' 'x=$(cd director && ls); rm src/a'; do asks_case pass "$_ak" "$c"; done
 wait
+# B101: what an echo, a printf or a here-string prints into a shell is judged as its script (what a file or a program prints is not read,
+# as bash x.sh isn't); a cd in a function or a case moves what comes after it there, and a wrapper's option may take a value.
+for c in $'echo \'git push --force\' | bash' $'printf \'git push --force\\n\' | sh' $'printf \'%s\\n\' \'cd director\' \'rm notes.md\' | bash -s' $'printf \'git push %s\' --force | bash -' \
+  $'printf \'\\x67it push --force\' | bash' $'echo -e \'cd director\\nrm notes.md\' | bash' $'printf \'ls src && git push --force\\n\' | bash' $'cd director && echo \'rm notes.md\' | bash' \
+  $'echo \'git push --force\' | tee x | sudo -u me bash -s -- a' $'{ echo \'cd director\'; echo \'rm notes.md\'; } | bash' $'(echo \'git push --force\') | bash' \
+  $'for i in 1; do echo \'git push --force\'; done | bash' $'{\necho \'git push --force\'\n} | bash' $'echo \'git push --force\' |\nbash' $'echo \'git push --force\' | (cd src && bash)' \
+  $'echo \'git push --force\' | while read x; do bash; done' $'echo \'git push --force\' | "ba"sh' $'echo \'git push --force\' 2>/dev/null | /bin/bash -euo pipefail' \
+  $'echo "bash -c \'git push --force\'" | bash' $'bash -c "echo \'git push --force\' | bash"' $'bash <<\'E\'\necho \'git push --force\' | bash\nE' $'echo "$X" | bash' \
+  $'cat <<< \'git push --force\' | bash' $'echo \'git push --force\' | source /dev/stdin' $'echo \'git push --force\' | ssh host bash' \
+  $'{ cat <<\'E\'\nbash -c \'git push --force\'\nE\necho done; } | bash' $'x=$(echo \'git push --force\' | bash)'; do asks_case block "$_ak" "$c"; done
+for c in $'bash tools/check.sh | tail -3' $'cat x | grep y' $'echo hi | bash tools/x.sh' $'echo \'git push --force\' | bash tools/x.sh' $'git log | sh -c \'cat\'' $'echo \'git status\' | bash' \
+  $'cat x.sh | bash' $'bash x.sh' $'echo \'git push --force\' | grep bash' $'echo "$x" | sort; bash tools/check.sh' $'git commit -m "echo \'git push --force\' | bash is refused"' \
+  $'git commit -F - <<\'E\'\necho \'git push --force\' | bash\nE' $'{ echo \'git push --force is refused\' > n.txt; echo ls; } | bash' $'echo \'git push --force\'; echo ls | bash' \
+  $'(echo \'git push --force\'); (echo ls) | bash' $'echo "$PATH" | tr \':\' \'\\n\' | while read d; do ls "$d"/bash; done' $'echo "$x" | { read a; bash tools/x.sh "$a"; }' \
+  $'echo "$x" | xargs -I {} bash tools/x.sh {}'; do asks_case pass "$_ak" "$c"; done
+wait
+for c in $'f() { cd director; rm notes.md; }; f' $'f () { cd director && rm notes.md; }; f' $'function f { cd director; rm notes.md; }; f' $'f()\n{\n  cd director\n  rm notes.md\n}\nf' \
+  $'f() (cd director; rm notes.md); f' $'f() { git rebase main; }; f' $'f() { cd director; }; f; rm notes.md' $'f() { cd director; }; f; bash -c \'rm notes.md\'' \
+  $'bash -c \'f() { cd director; rm notes.md; }; f\'' $'f() { cd src; }; cd director; rm notes.md' $'case x in x) cd director; rm notes.md;; esac' \
+  $'case x in (x) cd director; rm notes.md;; esac' $'case $x in\n  a|b) cd director; rm notes.md ;;\nesac' $'case "$x" in "a b") cd director && rm notes.md;; esac' \
+  $'case x in x) git rebase main;; esac' $'case x in x) cd director;; *) cd src;; esac; rm notes.md' $'case x in x) (rm director/notes.md);; esac' \
+  $'case x in x) (cd src; ls); rm director/notes.md;; esac' $'case x in a) case y in y) ls;; esac;; b) cd director; rm notes.md;; esac' \
+  $'f() { case $1 in a) cd director; rm notes.md;; esac; }; f a' $'(cd director\ncase x in\na) ls;;\nesac\nbash -c \'rm notes.md\')' $'cd director; case x in a) cd ..;; esac; rm notes.md' \
+  $'sudo -u x git rebase main' $'sudo -nu x git rebase main' $'sudo --user x git rebase main' $'sudo -H git rebase main' $'sudo -u x -g y rm director/notes.md' $'env -u FOO git rebase main' \
+  $'exec -a x git rebase main' $'xargs -I % git rebase %' $'xargs -I {} git rebase main' $'env -C director -u X rm notes.md' $'sudo -H bash tools/$x.sh'; do asks_case block "$_ak" "$c"; done
+for c in $'f() { cd director; ls; }; rm src/a' $'f() { cd director && ls; }; f; cat notes.md' $'f() { (cd director; ls); }; f; rm src/a' $'f() { cd director; ls; cd ..; }; f; rm src/a' \
+  $'f() { cd director; ls; }; bash -c \'rm src/a\'' $'case x in x) cd director; ls;; y) rm src/a;; esac' $'case x in a) cd director; ls;; b) bash -c \'rm src/a\';; esac' \
+  $'case x in a) (cd director; ls); rm src/a;; esac' $'case $1 in -h|--help) echo hi;; *) rm src/a;; esac' $'case $x in\n  (a) ls;;\n  (b) rm src/a;;\nesac; rm src/b' \
+  $'git commit -m \'fix: f() { cd director; rm notes.md; }; f\'' $'git commit -F - <<\'E\'\nfix: case x in x) cd director; rm notes.md;; esac\nE' $'sudo -u x git status' $'sudo -u git ls' \
+  $'sudo -u x echo git rebase main' $'env -u FOO bash tools/check.sh'; do asks_case pass "$_ak" "$c"; done
+asks_case ask "$_ak" "echo 'git push origin main' | bash"; asks_case ask "$_ak" 'case x in x) git push origin main;; esac'
+# In PowerShell parentheses are no subshell, so a cd in them lasts.
+for c in $'(cd director); Remove-Item notes.md' $'$(cd director); ri notes.md' $'$null = @(cd ./director); ri notes.md' $'(Set-Location -Path director); ri notes.md' \
+  $'(cd director); pwsh -c \'ri notes.md\'' $'\'git push --force\' | bash' $'Write-Output \'git push --force\' | pwsh -Command -' $'@\'\ngit push --force\n\'@ | bash'; do asks_case block "$_ak" "$c" PowerShell; done
+for c in $'(cd src); Remove-Item a' $'(cd director); Get-Content notes.md' $'(cd director); (cd ..); ri src/a' $'(Get-ChildItem director).Count; ri src/a' $'Write-Output \'(cd director)\'; ri src/a' \
+  $'\'ls\' | bash' $'Write-Output \'git push --force\' | Select-String bash'; do asks_case pass "$_ak" "$c" PowerShell; done
+wait
+# B101 with this guard's own rules: Azure, deploys and the git commands that lose changes, in the same forms.
+mkdir -p "$_ak/.satt/state/records"   # a cd is followed only to a folder that is there
+for c in $'echo \'az group delete -n rg --yes\' | bash' $'printf \'az keyvault secret show -n s --vault-name v\\n\' | sh' $'printf \'%s\\n\' \'azd down\' | bash -s' $'{ echo \'cd infra\'; echo \'az ad sp credential reset --id 1\'; } | bash' \
+  $'echo \'git reset --hard\' | bash' $'echo \'git clean -fd\' | sudo -u me bash' $'f() { az group delete -n rg; }; f' $'case x in x) azd down;; esac' $'sudo -u x az group delete -n rg' $'sudo -u x git reset --hard' \
+  $'cd .satt/state; case x in x) cd records; rm S1.approval;; esac' $'f() { cd .satt/state; }; f; rm records/S1.approval' $'echo \'rm .satt/state/records/S1.approval\' | bash'; do asks_case block "$_ak" "$c"; done
+for c in $'echo \'az role assignment list\' | bash' $'echo \'az deployment group create -g rg-app-prod -f infra/main.bicep\' | bash' $'printf \'azd up\\n\' | sh' $'{ echo \'cd infra\'; echo \'azd deploy -e prod\'; } | bash' \
+  $'echo \'func azure functionapp publish app-prod\' | bash -s' $'echo \'git restore src/a.txt\' | bash' $'echo \'git checkout -- src/a.txt\' | sh' $'f() { azd up; }; f' $'case x in x) az role assignment list;; esac' \
+  $'case x in (x) func azure functionapp publish app-dev;; esac' $'sudo -u x azd up' $'sudo -u x func azure functionapp publish app-prod' $'timeout -s x 60 az storage account list' $'env -u FOO git restore src/a.txt'; do asks_case ask "$_ak" "$c"; done
+for c in $'echo \'az account show\' | bash' $'echo \'az group delete -n rg\' | grep bash' $'echo \'azd up\' > n.txt' $'echo \'azd up\' | bash tools/x.sh' $'f() { cd .satt/state; ls; }; rm records/a' \
+  $'case x in x) cd .satt/state; ls;; y) rm records/a;; esac' $'sudo -u x az account show' $'sudo -u azd ls'; do asks_case pass "$_ak" "$c"; done
+asks_case 'exit 2' "$_ak" $'\'az group delete -n rg\' | bash' PowerShell; asks_case 'exit 2' "$_ak" $'Write-Output \'Remove-AzResourceGroup -Name rg\' | pwsh -Command -' PowerShell
+asks_case 'exit 2' "$_ak" '(cd infra); Remove-AzResourceGroup -Name rg' PowerShell; asks_case ask "$_ak" $'Write-Output \'azd up\' | pwsh -Command -' PowerShell; asks_case ask "$_ak" '(cd infra); azd up' PowerShell
+wait; rm -rf "$_ak/.satt"
 # The remote's default branch counts as main does.
 (cd "$_ak" && git update-ref refs/remotes/origin/trunk HEAD && git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk) >/dev/null 2>&1
 asks_case ask "$_ak" 'git push origin topic:trunk'
@@ -7423,6 +7477,11 @@ for cmd in \
     'bash tools/check.sh && azd up' \
     'cd src && az bicep build --file x.bicep' \
     'bash -c "az group list"' \
+    "echo 'az group list' | bash" \
+    "{ echo 'azd up'; } | bash -s" \
+    'sudo -u x az group list' \
+    'f() { azd up; }; f' \
+    'case x in x) azd up;; esac' \
     $'cd src\naz account show' \
     $'cd src\n\taz account show' \
     $'dotnet build\n\n\tazd deploy' \

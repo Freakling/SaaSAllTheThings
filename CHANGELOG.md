@@ -4,6 +4,13 @@ Each entry lists what changed. An entry that requires changes to an app's own fi
 
 ## Unreleased
 
+- **A command piped into a shell, or run in a function or a `case`, no longer gets past the command guard.**
+  - **Text piped into a shell is judged as a script.** `echo 'git push --force' | bash` is refused, as `bash -c 'git push --force'` is, also with `printf`, a here-string, `sh`, `bash -s`, a group or a loop. Text with a variable in it, as in `echo "$x" | bash`, is refused, since the guard can't read what runs. What a file, a download or a program prints into a shell isn't read, as the file in `bash x.sh` isn't, and input for a script (`echo hi | bash tools/x.sh`) is data.
+  - **A `cd` in a function or a `case` counts for the commands after it there.** `f() { cd director; rm notes.md; }; f` and `case x in x) cd director; rm notes.md;; esac` are refused. Commands after the function, or in another branch, are judged from their own folder.
+  - **A wrapper's option with a value hides no command,** as in `sudo -u x git rebase main`.
+  - **In PowerShell, a `cd` in parentheses lasts.** `(cd director); Remove-Item notes.md` is refused.
+  - **The Azure rules hold in these forms too.** `echo 'az group delete -n rg' | bash` is refused, and `echo 'azd up' | bash` asks. A deploy to a function app that `[deploy] dev-apps` names goes without a question only when it is typed as it is, so one inside any of these forms asks.
+  - **Upgrade steps:** none for Claude Code. In an app that uses OpenClaw, install the plugin again after the upgrade, since it holds copies of the guard scripts: run `node .openclaw/setup.mjs --apply`, then `openclaw gateway restart`.
 - **One onboarding for Claude Code and OpenClaw.** It finds which of the two you have (`install.sh --detect`), asks which will work on the app, and installs for those. The steps in the middle are the same for both and end in one commit. For OpenClaw it goes on: it shows the programs the agents will use, asks whether to print or apply the config change, has you choose the models, tests them and writes down which model builds which size of item. It ends when `node .openclaw/doctor.mjs`, the script that checks the setup, finds nothing to fix.
   - **`director/` can be made with the guards loaded.** `install.sh --director` makes your own folder and its `README.md`, and `--director-ui` adds `director/ui/` for screen drawings, only where they are missing. Onboarding runs it, since the guards refuse an assistant's own writes there.
   - **Upgrade steps:** none. To add OpenClaw to an app that has SaaSAllTheThings, run `install.sh --tools claude,openclaw .` and follow ONBOARDING.md section 11.
