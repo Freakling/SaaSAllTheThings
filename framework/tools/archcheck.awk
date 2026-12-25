@@ -9,7 +9,8 @@
 # secrets, cost-sku and network-public rules to every file (network-public only when tools/check.cfg
 # › [rules] turns it on: absent means off). A violation is excused only by an
 #   - Exception: <rule> <path pattern>
-# line in an ADR (adr/ADR-<n>-*.md) whose status is accepted.
+# line in an ADR (adr/ADR-<n>-*.md) whose status is accepted. The ADRs in the list are read from the folder in
+# -v adr_from=<folder>/, if it is given: the staged ones, in a commit's check.
 # Prints the report as "check: …" lines (at most 60 violations; all of them go to the log), and
 # exits 1 when anything fails. It reads text: comments are skipped, strings aren't.
 # Portable awk only (BSD awk, mawk, gawk): no match() arrays, no {n} intervals, no ENDFILE.
@@ -158,22 +159,22 @@ function read_cfg(   line, section, eq, key, value, n, parts, i) {
 }
 
 # ADRs: the status, and the exceptions of accepted ones.
-function read_adrs(   file, id, line, status, e, pending, np, k, n, parts) {
+function read_adrs(   file, src, id, line, status, e, pending, np, k, n, parts) {
   if (adrs == "") return
   while ((getline file < adrs) > 0) {
     sub(/\r$/, "", file)
     id = file; sub(/^.*\//, "", id)
     if (!match(id, /^ADR-[0-9]+/)) { note(file " isn't named ADR-<n>-<slug>.md, so it's ignored"); continue }
     id = substr(id, 1, RLENGTH)
-    status = ""; np = 0
-    while ((getline line < file) > 0) {
+    status = ""; np = 0; src = adr_from file
+    while ((getline line < src) > 0) {
       sub(/\r$/, "", line)
       if (status == "" && line ~ /^[ \t>*_-]*Status[*_ \t]*:/) {
         status = line; sub(/^[^:]*:/, "", status); gsub(/[*_]/, "", status); status = tolower(trim(status))
       }
       if (line ~ /^[ \t]*[-*][ \t]+Exception:/) { e = line; sub(/^[^:]*:[ \t]*/, "", e); pending[++np] = trim(e) }
     }
-    close(file)
+    close(src)
     adr_n++
     if (status == "accepted") {
       accepted_n++

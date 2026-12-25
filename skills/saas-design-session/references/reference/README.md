@@ -53,3 +53,4 @@ An exception is one line in an accepted ADR, naming a rule and a path pattern (`
 ```
 - Exception: domain-purity src/OrderDesk.Domain/Legacy/**
 ```
+A check you run reads the ADRs as they are on disk. The one a commit runs reads them as they are staged, so commit the ADR before the code it excuses, or with it.

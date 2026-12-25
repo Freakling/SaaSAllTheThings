@@ -21,6 +21,8 @@
 #   1. architecture: tools/archcheck.awk applies the reference architecture's rules
 #      (.satt/reference/README.md › What the check enforces) to the layers in tools/check.cfg.
 #      Only an exception in an accepted ADR (adr/) excuses a violation. Both tiers, the whole project.
+#      The ADRs are read from the working tree; with CHECK_ADRS=staged, which the pre-commit hook sets, from the index,
+#      so an ADR the commit doesn't hold excuses nothing in it.
 #   2. the backend stack's build and tests: tools/stacks/<stack>.sh (tools/check.cfg › [project])
 #   3. infra: compiles infra/*.bicep and infra/env/*.bicepparam when the Bicep CLI is installed
 #   4. tools/check.local.sh, if the project has one: clients, emulator tests, extra steps. It gets CHECK_TIER (fast or
@@ -155,6 +157,36 @@ fingerprint() {
     | git hash-object --stdin
 }
 
+# CHECK_ADRS=staged: the ADRs that count are the staged ones (step 1, above). It is this run's own, so no step inherits it.
+staged_adrs=0; [ "${CHECK_ADRS:-}" = staged ] && staged_adrs=1
+unset CHECK_ADRS
+# adrs_differ: 0 when the staged ADRs count and aren't the ones on disk. staged_list gets a "<hash> <path>" line for each
+# staged one. The files are compared by the hash git would store, so a hidden change (assume-unchanged) is seen too.
+adrs_differ() {
+  local meta f hash n=0 m=0 names=() same=1
+  staged_list=""
+  [ "$staged_adrs" -eq 1 ] || return 1
+  while IFS=$'\t' read -r meta f; do
+    [ -n "$f" ] || continue
+    meta="${meta#* }"; staged_list="$staged_list${meta%% *} $f$nl"; n=$((n + 1))
+  done < <(git -c core.quotePath=false ls-files -s -- ':(glob)adr/ADR-*.md' 2>/dev/null)
+  for f in adr/ADR-*.md; do [ -f "$f" ] && names+=("$f"); done
+  [ "$n" -eq "${#names[@]}" ] || return 0
+  [ "$n" -gt 0 ] || return 1
+  while read -r hash; do
+    case "$nl$staged_list" in *"$nl$hash ${names[m]:-}$nl"*) ;; *) same=0 ;; esac
+    m=$((m + 1))
+  done < <(printf '%s\n' "${names[@]}" | git hash-object --stdin-paths 2>/dev/null)
+  [ "$same" -eq 0 ] || [ "$m" -ne "$n" ]
+}
+# run_print: the fingerprint a result is recorded and reused by. Staged ADRs that aren't the ones on disk are part of it,
+# so a commit never reuses a pass that an uncommitted ADR made.
+run_print() {
+  local h; h="$(fingerprint)"
+  if [ -n "$h" ] && adrs_differ; then h="$h-$(printf '%s' "$staged_list" | git hash-object --stdin)"; fi
+  printf '%s\n' "$h"
+}
+
 # What counts as a secret, for step 1 and for --secrets.
 secret_patterns=(
   -e 'AccountKey=[A-Za-z0-9+/]{30,}'
@@ -190,12 +222,23 @@ scan_secrets() {
   rm -f "$1.staged"
   return 0
 }
-# list_adrs <file>: the ADRs, for the exceptions that excuse a violation.
+# list_adrs <file>: the ADRs, for the exceptions that excuse a violation. adr_from is the folder they are read from: empty
+# for the working tree, or, when the staged ones count and differ, a copy of those.
 list_adrs() {
-  local f
-  : > "$1"
+  local f hash
+  : > "$1"; adr_from=""
+  if adrs_differ; then
+    adr_from="${1%.txt}-staged/"
+    rm -rf "$adr_from"; mkdir -p "${adr_from}adr"
+    while read -r hash f; do
+      [ -n "$f" ] && git cat-file blob "$hash" > "$adr_from$f" 2>/dev/null && printf '%s\n' "$f" >> "$1"
+    done <<< "$staged_list"
+    return 0
+  fi
   for f in adr/ADR-*.md; do [ -f "$f" ] && printf '%s\n' "$f" >> "$1"; done
 }
+
+staged_note="check: note: the ADRs in adr/ aren't the staged ones, and only the staged ones count in a commit (stage the ADR to commit it)"
 
 if [ "$mode" = "--fingerprint" ]; then fingerprint; exit 0; fi
 [ -d "$state" ] || mkdir -p "$state" || exit 3
@@ -213,7 +256,7 @@ if [ "$mode" = "--secrets" ]; then
   found="$state/secrets-scan.txt"; adrs="$state/secrets-adrs.txt"; log="$state/secrets-scan.log"
   list_adrs "$adrs"; : > "$log"
   scan_secrets "$found" || { echo "check: secrets: git grep couldn't scan the files, so nothing was checked"; exit 3; }
-  awk -v cfg=tools/check.cfg -v adrs="$adrs" -v secrets="$found" -v logfile="$log" -f tools/archcheck.awk >/dev/null
+  awk -v cfg=tools/check.cfg -v adrs="$adrs" -v adr_from="$adr_from" -v secrets="$found" -v logfile="$log" -f tools/archcheck.awk >/dev/null
   [ $? -le 1 ] || { echo "check: secrets: awk couldn't run the rules"; exit 3; }
   count=0
   while IFS= read -r line; do
@@ -221,6 +264,7 @@ if [ "$mode" = "--secrets" ]; then
   done < "$log"
   if [ "$count" -gt 0 ]; then
     echo "check: secrets: FAIL: $count (if it's real it's exposed: rotate it, remove it; only an accepted ADR in adr/ excuses one)"
+    [ -z "$adr_from" ] || echo "$staged_note"
     exit 1
   fi
   echo "check: secrets: PASS"
@@ -304,7 +348,7 @@ if [ "$mode" = "--due" ]; then
 fi
 
 before=""
-[ "$mode" = "--architecture" ] || { before="$(fingerprint)"; read_head; }
+[ "$mode" = "--architecture" ] || { before="$(run_print)"; read_head; }
 
 # --- the recorded results ------------------------------------------------------------------------------
 # read_record <file>: rec_fp (line 1), and line 2's rec_tier, rec_commit and rec_run. Returns 1 without a record.
@@ -351,7 +395,8 @@ reuse_last() {
     echo "check: PASS (nothing changed since the last passing run: the $rec_tier tier, commit ${rec_commit:0:7})"
     exit 0
   fi
-  if read_record "$state/last-fail" && stands "$state/last-fail"; then
+  # A failure while the staged ADRs differ from the ones on disk (run_print) runs again: a check by hand would not show it.
+  if [[ $before != *-* ]] && read_record "$state/last-fail" && stands "$state/last-fail"; then
     local flag=""; [ "$rec_tier" = fast ] && flag=" --fast"
     echo "check: FAIL (nothing changed since the last failing run of the $rec_tier tier; run 'bash tools/check.sh$flag' to see why)"
     exit 1
@@ -439,7 +484,7 @@ trap 'exit 130' INT TERM
 # The run we waited for may have checked exactly these files, and a commit or an edit may have come meanwhile: after a
 # wait the head and the fingerprint are taken again, so the reuse and the end-of-run comparison speak of the files this
 # run checks. A run that didn't wait takes neither twice.
-if [ "$waited" -gt 0 ] && [ "$mode" != "--architecture" ]; then read_head; before="$(fingerprint)"; fi
+if [ "$waited" -gt 0 ] && [ "$mode" != "--architecture" ]; then read_head; before="$(run_print)"; fi
 reuse_last
 
 # --- the tier ---------------------------------------------------------------------------------------
@@ -502,7 +547,8 @@ architecture() {
     echo "check: note: not a git repository, so secrets aren't scanned"
   fi
   list_adrs "$adrs"
-  awk -v cfg=tools/check.cfg -v files="$list" -v adrs="$adrs" -v secrets="$secrets" \
+  [ -z "$adr_from" ] || echo "$staged_note"
+  awk -v cfg=tools/check.cfg -v files="$list" -v adrs="$adrs" -v adr_from="$adr_from" -v secrets="$secrets" \
     -v logfile="$state/architecture.log" -f tools/archcheck.awk || failed=1
 }
 architecture
@@ -669,7 +715,7 @@ fi
 # --- the result -------------------------------------------------------------------------------------
 # A result is recorded only for the files it checked: the fingerprint is taken again, and must be the same.
 stable=0
-if [ -n "$before" ] && [ "$before" = "$(fingerprint)" ]; then stable=1; fi
+if [ -n "$before" ] && [ "$before" = "$(run_print)" ]; then stable=1; fi
 if [ "$failed" -ne 0 ]; then
   remove_record pass
   if [ "$stable" -eq 1 ]; then write_record fail; else remove_record fail; fi

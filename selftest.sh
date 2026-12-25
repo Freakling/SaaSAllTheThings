@@ -4205,13 +4205,16 @@ for c in 'cd .satt/state && cp ../../x records/S1.approval' 'cd .satt/state && e
   'cd .satt/state && mv ../../forged/records .' 'cp -r forged/records .satt/state/' 'cp -r forged/records .satt/state' 'cp -R forged/. .satt/state' 'cp -a forged/state .satt' 'cp -r forged/* .satt/state/' \
   'mv forged/records .satt/state/' 'mv forged/state .satt/' 'mv -t .satt/state forged/records' 'cp -rt .satt/state forged/records' 'ln -s ../../forged/records .satt/state/' 'rsync -a forged/ .satt/state/' \
   'tar -xf a.tar -C .satt/state' 'tar -xf a.tar -C.satt' 'unzip a.zip -d .satt/state' 'cp -r forged/records "$PWD/.satt/state/"' 'cp -r forged/records .SATT/state/' 'cp -r forged/records .sa*/state/' \
-  'cp -r forged/records ../gitdir-topic/.satt/state/' 'cd .satt/state && x=$(cp ../../x records/S1.approval)'; do gitdir_case 2 "$_gd" "$c"; done
-for c in 'Copy-Item -Recurse forged\records .satt\state' 'cd .satt\state; Copy-Item ..\..\x records\S1.approval' 'Move-Item forged/records -Destination .satt/state'; do gitdir_case 2 "$_gd" "$c" PowerShell; done
+  'cp -r forged/records ../gitdir-topic/.satt/state/' 'cd .satt/state && x=$(cp ../../x records/S1.approval)' \
+  "cd .satt/state && bash -c 'cp ../../x records/S1.approval'" $'bash <<\'E\'\ncd .satt/state\ncp ../../x records/S1.approval\nE' $'bash <<\'E\'\nbash -c \'cp x .satt/state/records/S1.approval\'\nE' \
+  $'bash <<\'E\'\necho $(cd .satt/state && cp ../../x records/S1.approval)\nE' 'cp x .sa*/*/records/' 'cp x .*/state/records/S1.approval'; do gitdir_case 2 "$_gd" "$c"; done
+for c in 'Copy-Item -Recurse forged\records .satt\state' 'cd .satt\state; Copy-Item ..\..\x records\S1.approval' 'cd .satt/state; Copy-Item x records\S1.approval' 'cd .satt/state; Copy-Item ../../x .\records\S1.approval' 'Move-Item forged/records -Destination .satt/state'; do gitdir_case 2 "$_gd" "$c" PowerShell; done
 gitdir_case 2 "$_gd/.satt/state" 'cp ../../x records/S1.approval'
+gitdir_case 2 "$_gd/.satt/state" 'Copy-Item ..\..\x records\S1.approval' PowerShell
 for c in 'cp x .satt/state/summary.txt' 'cp x .satt/state/' 'mv x .satt/state/' 'cd .satt/state && cp ../../x summary.txt' 'echo x > .satt/state/summary.txt' 'mkdir -p .satt/state/build' 'cat .satt/state/check.log' \
   'cp -r .satt/reference out' 'cp -r forged .satt/state/build' 'rm -rf .satt/state/build' 'cp -r forged/records out/' 'cp x records/S1.approval' 'git commit -m "docs: cp -r forged/records .satt/state/ is refused"' \
-  "sed -i 's/.satt/x/' x"; do gitdir_case 0 "$_gd" "$c"; done
-gitdir_case 0 "$_gd" 'Copy-Item x .satt\state\summary.txt' PowerShell
+  "sed -i 's/.satt/x/' x" 'rm build/*/*/*' 'rm -rf build/*/*' "bash -c 'rm build/*/*/*'"; do gitdir_case 0 "$_gd" "$c"; done
+gitdir_case 0 "$_gd" 'Copy-Item x .satt\state\summary.txt' PowerShell; gitdir_case 0 "$_gd" 'Copy-Item x src\records\a.txt' PowerShell
 wait
 _gd_bad="$(cat "$work"/gitdir-bad-* 2>/dev/null)"
 [ -z "$_gd_bad" ] && ok "the command guard keeps commands that write out of .git and the approvals' state, and passes reads, git's own commands and text that names it ($_gd_n cases)" \
@@ -4233,9 +4236,9 @@ asks_of() { # asks_of <folder> <command> [tool]: prints ask, pass, director (blo
   if [ "$rc" -eq 2 ] && grep -q "director/ is the director's own workspace" "$err"; then echo director
   elif [ "$rc" -ne 0 ]; then echo "exit $rc"; elif [[ $o == *'"permissionDecision":"ask"'* ]]; then echo ask; else echo pass; fi
 }
-asks_case() { # asks_case <ask|pass|director|exit 2> <folder> <command> [tool]
+asks_case() { # asks_case <ask|pass|director|exit 2|block> <folder> <command> [tool] (block: refused by any rule)
   _ak_n=$((_ak_n + 1))
-  ( out="$(asks_of "$2" "$3" "${4:-Bash}")"; [ "$out" = "$1" ] || printf '%s, expected %s: (%s) %s\n' "$out" "$1" "${4:-Bash}" "$3" > "$work/asks-bad-$_ak_n" ) &
+  ( out="$(asks_of "$2" "$3" "${4:-Bash}")"; [ "$out" = "$1" ] || [[ $1 == block && ( $out == director || $out == 'exit 2' ) ]] || printf '%s, expected %s: (%s) %s\n' "$out" "$1" "${4:-Bash}" "$3" > "$work/asks-bad-$_ak_n" ) &
   [ $((_ak_n % 6)) -ne 0 ] || wait
 }
 for c in 'git push origin main' 'git push origin HEAD:main' 'git push origin topic:refs/heads/main' 'git push' 'git push origin' 'git push -u origin HEAD' \
@@ -4307,6 +4310,65 @@ for c in 'echo $(cat director/notes.md)' 'x=$(ls director)' "echo '\$(rm directo
   $'cat > notes.md <<\'EOF\'\necho $(rm director/notes.md)\nEOF' 'cp "$(cat director/list)" out.txt' 'cd director && cd .. && echo $(rm src/a)'; do asks_case pass "$_ak" "$c"; done
 for c in 'Write-Output $(Remove-Item director/notes.md)' 'Write-Output (Remove-Item director/notes.md)' '$x = @(Remove-Item director/notes.md)'; do asks_case director "$_ak" "$c" PowerShell; done
 for c in 'Write-Output (Get-Content director/notes.md)' "Write-Host ('del director/x')" '$x = (Get-ChildItem director).Count' 'if (Test-Path director/x) { Write-Output yes }'; do asks_case pass "$_ak" "$c" PowerShell; done
+wait
+# B91: a heredoc body a shell runs is read for the writes too, and a script given to a shell is read from the folder its command
+# runs in. A body nothing runs is text.
+for c in $'bash <<\'EOF\'\nrm director/notes.md\nEOF' $'bash <<EOF\nrm -rf director\nEOF' $'sh <<\'EOF\'\necho x > director/new\nEOF' $'bash <<\'EOF\'\ncd director\ntouch new\nEOF' $'cd director && bash <<\'EOF\'\nrm notes.md\nEOF' \
+  $'bash <<\'EOF\'\nrm -rf .\nEOF' $'bash <<\'EOF\'\nrm .git/hooks/pre-commit\nEOF' $'cd .git && bash <<\'EOF\'\ntouch x\nEOF' \
+  "cd director && bash -c 'rm notes.md'" "cd director && bash -c 'touch new'" "cd director; sh -c 'echo x > new'" "cd ./director/art && bash -c 'rm ../notes.md'" "cd .git && bash -c 'cp ../x config'" "cd .git && eval 'touch x'" \
+  "cd director && timeout 60 bash -c 'rm notes.md'" "if cd director; then bash -c 'rm notes.md'; fi" "{ cd director; bash -c 'rm notes.md'; }" "cd src && bash -c 'cd ../director && rm notes.md'" "cd director && bash -c \"bash -c 'touch new'\"" \
+  "cd director && bash -c 'echo \$(touch new)'" "echo \$(cd director && bash -c 'touch new')"; do asks_case block "$_ak" "$c"; done
+asks_case block "$_ak/director" 'touch new'; asks_case block "$_ak/director" "bash -c 'touch new'"
+for c in "cd director; powershell -Command 'Set-Content new x'" "Set-Location director; pwsh -c 'ri notes.md'" "cd director; iex 'ri notes.md'"; do asks_case block "$_ak" "$c" PowerShell; done
+for c in $'cat > notes.md <<\'EOF\'\nrm director/notes.md\nEOF' $'bash <<\'EOF\'\ncat director/notes.md\nrm src/a\nEOF' $'git commit -F - <<\'EOF\'\nfix: bash with rm director/notes.md\nEOF' $'cd src && bash <<\'EOF\'\nrm -rf old\nEOF' \
+  "cd director && bash -c 'cat notes.md'" "cd director && cd .. && bash -c 'rm src/a'" "cd src && bash -c 'rm -rf *'" "bash -c 'cd director && ls' && rm src/a" "cd director && bash -c 'cp notes.md ../src/'" "cd ../asks-topic && bash -c 'git push'"; do
+  asks_case pass "$_ak" "$c"
+done
+asks_case ask "$_ak-topic" "cd ../asks && bash -c 'git push'"
+asks_case pass "$_ak" "cd director; pwsh -c 'Get-Content notes.md'" PowerShell
+wait
+# B96: what a shell reads from a heredoc or a here-string is read for its wrappers too, as if it were typed: nested, piped, or printed
+# by a substitution, in each form of the delimiter. A body that is data passes. The words before a command (a cd's options, env -C,
+# setsid, stdbuf, a signal's name) hide no command, a cd between ( and ) ends there, and globs alone don't name the approvals' state.
+for c in $'bash <<\'E\'\nbash -c \'git push --force\'\nE' $'bash <<\'E\'\nbash -c \'rm director/notes.md\'\nE' $'bash <<"E"\nbash -c \'git push --force\'\nE' \
+  $'bash <<\\E\nbash -c \'git push --force\'\nE' $'bash <<E\nbash -c \'git push --force\'\nE' $'bash <<-\'E\'\n	bash -c \'git push --force\'\n	E' \
+  $'sh -s <<\'E\'\neval \'git push --force\'\nE' $'/bin/bash -euo pipefail 2>&1 <<\'E\' | tail -3\nbash -c \'git push --force\'\nE' $'bash - <<\'E\'\nbash -c \'git push --force\'\nE' \
+  $'bash /dev/stdin <<\'E\'\nbash -c \'git push --force\'\nE' $'source /dev/stdin <<\'E\'\nbash -c \'git push --force\'\nE' $'bash <<\'E\'\npwsh -Command \'git push --force\'\nE' \
+  $'pwsh -Command - <<\'E\'\niex \'git push --force\'\nE' $'bash <<\'E\'\nbash -c "sh -c \'git push --force\'"\nE' $'bash <<\'E\'\nbash <<\'F\'\nbash -c \'git push --force\'\nF\nE' \
+  $'bash -c "bash <<\'E\'\nbash -c \\"git push --force\\"\nE\n"' $'bash <<E\nbash \\\n-c \'git push --force\'\nE' $'bash <<\'E\'\n# don\'t\nbash -c \'git push --force\'\nE' \
+  $'bash <<\'E\'\nx=$(bash -c \'git push --force\')\nE' $'bash <<\'E\'\ngit status; echo $(rm director/notes.md)\nE' $'cat <<\'E\' | bash\nbash -c \'git push --force\'\nE' \
+  $'cat <<\'E\' | tee x | sudo sh\nbash -c \'git push --force\'\nE' $'{ cat <<\'E\'\nbash -c \'git push --force\'\nE\n} | bash' $'cat <<\'E\' |\nbash -c \'git push --force\'\nE\nbash' \
+  $'bash -c "$(cat <<\'E\'\nbash -c \'git push --force\'\nE\n)"' $'eval "$(cat <<\'E\'\nbash -c \'git push --force\'\nE\n)"' $'bash <(cat <<\'E\'\nbash -c \'git push --force\'\nE\n)' \
+  $'bash < <(cat <<\'E\'\nbash -c \'git push --force\'\nE\n)' $'echo "<<E"\nbash -c \'git push --force\'\nE' $'# <<E\nbash -c \'git push --force\'\nE' \
+  $'bash <<\'E\'\ncd director\nbash -c \'rm notes.md\'\nE' $'cd director && bash <<\'E\'\nbash -c \'rm notes.md\'\nE' $'bash <<\'E\'\nbash -c \'cp x .git/config\'\nE' \
+  $'bash <<\'E\'\nbash -c \'git rebase main\'\nE' $'bash <<\'E\'\nbash -c \'bash tools/records.sh approve S1\'\nE' $'bash <<< \'git push --force\'' 'bash <<<"git push --force"' \
+  $'sh -s <<< \'rm director/notes.md\'' $'cd director && bash <<< \'rm notes.md\'' $'cat <<< \'git push --force\' | bash' $'bash 2>/dev/null -c \'git push --force\'' \
+  $'bash 2>&1 -c \'git push --force\'' $'bash -euo pipefail -c \'git push --force\'' $'(cd src && ls); bash -c \'rm director/notes.md\'' \
+  $'(cd src; (cd art); ls) && bash -c \'rm director/notes.md\'' $'(cd director && bash -c \'rm notes.md\')' 'cd -- director && rm notes.md' 'cd -P director && rm notes.md' \
+  'pushd -- director && touch new' $'cd -- director && bash -c \'rm notes.md\'' 'builtin cd director && rm notes.md' 'env -C director rm notes.md' 'env --chdir=director rm notes.md' \
+  $'env -C director bash -c \'rm notes.md\'' 'setsid git rebase main' 'stdbuf -oL git rebase main' 'stdbuf -o L git rebase main' 'timeout -s KILL 60 git rebase main' \
+  'timeout -s KILL 60 rm director/notes.md'; do asks_case block "$_ak" "$c"; done
+for c in $'git commit -F - <<\'E\'\nfix: bash -c \'git push --force\' passed\n\nNever run bash -c \'x\', and don\'t run `bash -c "rm director/x"` or $(eval \'x\').\n- It\'s text: (a, b\nE' \
+  $'git commit -m "$(cat <<\'E\'\nfix: bash -c \'git push --force\'\nE\n)"' \
+  $'cat > notes.md <<\'E\'\nbash -c \'git push --force\'\nNever run bash -c \'x\', and don\'t run `bash -c "rm director/x"` or $(eval \'x\').\n- It\'s text: (a, b\nE' \
+  $'cat > notes.md <<\'E\'\nNever run bash -c \'x\', and don\'t run `bash -c "rm director/x"` or $(eval \'x\').\n- It\'s text: (a, b\nE\nbash tools/check.sh' \
+  $'bash tools/records.sh summary <<\'E\'\nNever run bash -c \'x\', and don\'t run `bash -c "rm director/x"` or $(eval \'x\').\n- It\'s text: (a, b\nE' \
+  $'python3 tool.py <<\'E\'\nNever run bash -c \'x\', and don\'t run `bash -c "rm director/x"` or $(eval \'x\').\n- It\'s text: (a, b\nE' $'cat <<\'E\' | grep bash\nbash -c \'x\' don\'t\nE' \
+  $'bash <<\'E\'\nbash -c \'rm src/a\'\nE' $'bash <<\'E\'\n"$PY" -I a.py\nbash -c \'cat director/notes.md\'\nE' \
+  $'bash <<\'E\'\ncat > notes.md <<\'F\'\nNever run bash -c \'x\', and don\'t run `bash -c "rm director/x"` or $(eval \'x\').\n- It\'s text: (a, b\nF\nbash tools/check.sh\nE' \
+  $'bash <<\'E\'\nout="$(bash tools/check.sh --fast 2>&1)" || { echo "$out"; exit 1; }\nx=$(dirname "$(pwd)")\nE' $'bash <<< \'git status\'' $'cat <<< \'git push --force is refused\'' \
+  $'bash tools/x.sh <<< \'git push --force\'' $'bash 2>&1 -c \'git status\'' $'bash -c \'git status\' &> out.txt' $'(cd director && ls); bash -c \'rm src/a\'' 'rm build/*/*/*' \
+  'cd -- src && rm a' 'cd - && ls' 'cd -- director && cat notes.md' 'env -C director cat notes.md' 'env -C director ls && rm src/a' 'setsid git status' 'stdbuf -oL git log --oneline' \
+  'timeout -s KILL 60 git status' $'git commit -m \'timeout -s KILL 60 git rebase\''; do asks_case pass "$_ak" "$c"; done
+asks_case ask "$_ak" $'bash <<\'E\'\nbash -c \'git push origin main\'\nE'; asks_case ask "$_ak" "bash <<< 'git push origin main'"
+wait
+# B98: a cd between ( and ) moves no command after it, and a body a shell runs is read in the folder its command runs in.
+for c in '(cd src && ls); rm director/notes.md' '(cd director && (cd art; ls); rm notes.md)' 'cd director && (cd ..; ls); rm notes.md' '(cd src; ls) 2>&1; rm director/notes.md' \
+  $'bash <<\'E\'\n(cd src; ls)\nrm director/notes.md\nE' $'(cd src; ls)\nbash <<\'E\'\nrm director/notes.md\nE' $'(cd director && bash <<\'E\'\nrm notes.md\nE\n)' \
+  $'cd director && bash <<\'E\' && cd ..\nrm notes.md\nE' '(cd director; case x in a) ls;; esac; rm notes.md)' $'(cd director; case x in a) ls;; esac; bash -c \'rm notes.md\')' \
+  'x=$(cd src && ls); rm director/notes.md'; do asks_case block "$_ak" "$c"; done
+for c in '(cd director && ls); rm src/a' '(cd director && ls) && (cd src && rm a)' '(cd director; cat notes.md); touch src/b' $'bash <<\'E\'\n(cd director; ls)\nrm src/a\nE' \
+  $'(cd director && bash <<\'E\'\ncat notes.md\nE\n); rm src/a' '(cd director; case x in a) ls;; esac); rm src/a' 'x=$(cd director && ls); rm src/a'; do asks_case pass "$_ak" "$c"; done
 wait
 # The remote's default branch counts as main does.
 (cd "$_ak" && git update-ref refs/remotes/origin/trunk HEAD && git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk) >/dev/null 2>&1
@@ -6016,6 +6078,43 @@ printf '\n// another change\n' >> $domain && git add $domain
 out="$(git_q commit -qm "with satt-new" 2>&1)"; expect_status "refuses while a .satt-new file is unmerged" 1 $? "$out"
 rm -f tools/check.sh.satt-new
 git reset -q HEAD -- $domain && git checkout -q -- $domain
+# B93: in a commit's check only the staged ADRs excuse a violation; a check run by hand reads the ones on disk, and its pass
+# is not reused by the commit.
+_sa_base="$(git rev-parse HEAD)"; _sa=adr/ADR-8-staged.md; _sa_note="only the staged ones count in a commit"
+_sa_adr() { printf '# ADR-8 · x\n\n- **Status:** %s\n- Exception: domain-purity %s\n- Exception: secrets docs/adr8.md\n' "$1" "$domain" > $_sa; }
+_sa_refused() { # _sa_refused <what>: the staged change is refused by the check, for the violation, and nothing is committed
+  out="$(git_q commit -qm "staged ADRs" 2>&1)"; status=$?
+  { [ "$status" -ne 0 ] && [[ $out == *"[domain-purity]"* && $out == *"$_sa_note"* ]] && [ "$(git rev-parse HEAD)" = "$_sa_head" ]; } \
+    && ok "a commit is refused when its exception is in $1" || bad "a commit is refused when its exception is in $1 (exit $status)" "$out"
+}
+printf 'public static class Bad { public static Guid G => Guid.NewGuid(); }\n' >> $domain; git add $domain
+_sa_adr accepted; _sa_head="$_sa_base"
+out="$(bash tools/check.sh 2>&1)"; expect_status "an accepted ADR on disk excuses a violation in a check run by hand" 0 $? "$out"
+expect_no_output "and that check says nothing of staged ADRs" "$_sa_note" "$out"
+_sa_refused "an untracked ADR, though a check by hand just passed"
+git reset -q -- $domain; _sa_adr proposed; git add $_sa; git_q commit -q --no-verify -m "a proposed ADR"; _sa_head="$(git rev-parse HEAD)"
+git add $domain; _sa_adr accepted
+_sa_refused "an ADR accepted on disk only"
+git update-index --assume-unchanged $_sa
+_sa_refused "an ADR whose change git was told to overlook"
+git update-index --no-assume-unchanged $_sa
+git add $_sa
+out="$(CHECK_ADRS=staged bash tools/check.sh --fast --if-changed 2>&1)"; expect_status "a staged accepted ADR excuses the violation" 0 $? "$out"
+_sa_adr proposed
+out="$(CHECK_ADRS=staged bash tools/check.sh --fast 2>&1)"; expect_status "and it is the staged one that counts, not the one on disk" 0 $? "$out"
+expect_output "which the check says" "$_sa_note" "$out"
+out="$(arch)"; expect_status "while a check by hand reads the one on disk" 1 $? "$out"
+_sa_adr accepted; git reset -q -- $domain; git_q commit -q --no-verify -m "the ADR is accepted"
+git add $domain
+out="$(git_q commit -qm "code a committed ADR excuses" 2>&1)"; expect_status "a commit passes once its ADR is committed" 0 $? "$out"
+# The secrets scan, which a Markdown-only commit gets alone, reads the staged ones too.
+git reset -q --hard "$_sa_base"; _sa_adr accepted
+put docs/adr8.md "Storage: $fake_key"; git add docs/adr8.md
+out="$(git_q commit -qm "docs: a key" 2>&1)"; expect_status "an uncommitted ADR doesn't excuse a secret in a commit" 1 $? "$out"
+expect_output "and the commit says why" "$_sa_note" "$out"
+git add $_sa
+out="$(CHECK_ADRS=staged bash tools/check.sh --secrets 2>&1)"; expect_status "a staged one does" 0 $? "$out"
+git reset -q --hard "$_sa_base"; rm -f $_sa docs/adr8.md
 
 # The hook asks the check which staged paths count (--unignored, the fingerprint's one rule) and which tier is due
 # (--due): the full tier when it's due, the fast tier otherwise, saying which and why, and it reuses a pass of the

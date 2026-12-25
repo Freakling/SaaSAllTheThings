@@ -45,6 +45,14 @@ Each entry lists what changed. An entry that requires changes to an app's own fi
   - **Upgrade steps:** none.
 - **The command guard asks before Azure commands and git commands that lose changes,** where `.claude/settings.json` did, so OpenClaw asks before them too. You're still asked before every `az deployment`, `az functionapp`, `az ad`, `az role`, `az keyvault`, `az cosmosdb`, `az servicebus`, `az storage`, `azd` and `func azure` command, reads included, and before `git restore`, `git checkout --` and `git -c`. The guard also sees one inside `bash -c "..."` or behind an option, such as `git -C <folder> restore`. What it blocks stays blocked, such as deleting Azure resources and reading a Key Vault secret.
   - **Upgrade steps:** `.claude/settings.json` no longer lists these under `ask`. If the app changed that file, the installer keeps it and writes `.claude/settings.json.satt-new` beside it: remove the `Bash(...)` and `PowerShell(...)` entries of `git restore *`, `git checkout -- *`, `git -c *`, `az deployment *`, `az functionapp *`, `az ad *`, `az role *`, `az keyvault *`, `az cosmosdb *`, `az servicebus *`, `az storage *`, `azd *` and `func azure *` (26 in all), merge any other new settings, then delete it. An app that had removed some of them, to let dev deploys run without a prompt for one, is asked again.
+- **The command guard reads more of what a shell runs.**
+  - **Approvals:** in PowerShell, `cd .satt/state; Copy-Item x records\S1.approval` is refused, as it was with `/` in the path.
+  - **Heredocs:** in the lines `bash <<'E'` runs, a wrapper such as `bash -c 'git push --force'` is refused as the same line typed is, and so is a command that writes in `director/`, `.git` or the approvals' state.
+  - **`cd`:** a script in a wrapper starts in the folder the command moved to, so `cd director && bash -c 'rm notes.md'` is refused. A `cd` inside parentheses ends with them: `(cd src && ls); rm director/notes.md` is refused, and `(cd director && ls); rm src/a` runs.
+  - **Globs:** `rm build/*/*/*` runs; it was refused as if it named the approvals' state.
+  - **Upgrade steps:** none for Claude Code. In an app that uses OpenClaw, run `node .openclaw/setup.mjs --apply`, then `openclaw gateway restart`, since the plugin holds copies of the guard scripts.
+- **An accepted ADR excuses a violation in a commit only when it is committed or staged.** The check a commit runs, and its secrets scan, read the ADRs in `adr/` as they are staged, and a pass made with other ADRs isn't reused. A check you run by hand still reads the ones on disk.
+  - **Upgrade steps:** none. If a commit is now refused for a violation an ADR on disk excuses, commit that ADR first, or stage it with the code.
 
 ## 0.18.0 (2026-11-14)
 

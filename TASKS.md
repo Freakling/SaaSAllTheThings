@@ -4,9 +4,49 @@ This is SaaSAllTheThings' own work queue, for developing the framework itself. I
 
 Item format: `framework/.satt/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T68 · B4 · R1
+**Next IDs:** T68 · B9 · R1
 
 ## Queue
+
+### B4 · PowerShell could write an approval after a cd into the approvals' state · done · S · agent · high
+- Touches: framework/.claude/hooks/guard-commands.sh, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: in PowerShell, `cd .satt/state; Copy-Item x records\S1.approval` → expected: refused, as with `/` in the path / actual: it ran, since a path with a backslash was read only when the command also named `.satt\` or `state\`
+- Found in: Director-Driven-Development B97
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development B97
+
+### B5 · The command guard misses a wrapper inside a heredoc a shell runs · done · S · agent · high
+- Touches: framework/.claude/hooks/guard-commands.sh, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: `bash <<'E'` with the line `bash -c 'git push --force'` → expected: refused, as the same line typed is / actual: it ran
+- Found in: Director-Driven-Development B96
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development B96
+
+### B6 · The command guard keeps a cd made inside parentheses, and refuses a delete of `build/*/*/*` · done · S · agent · med
+- Touches: framework/.claude/hooks/guard-commands.sh, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: `(cd src && ls); rm director/notes.md` → expected: refused / actual: it ran, and `(cd director && ls); rm src/a` was refused. `rm build/*/*/*` → expected: it runs / actual: refused as if it named the approvals' state
+- Found in: Director-Driven-Development B98
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development B98
+
+### B7 · The command guard misses a delete in `director/` or `.git` by a script in a wrapper after a cd, or in a heredoc · done · S · agent · low
+- Touches: framework/.claude/hooks/guard-commands.sh, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: `cd director && bash -c 'rm notes.md'`, and `bash <<'E'` with the line `rm director/notes.md` → expected: refused / actual: both ran, and the same for `.git`
+- Found in: Director-Driven-Development B91
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development B91
+
+### B8 · An accepted ADR that isn't committed excuses a violation in a commit · done · S · agent · low
+- Touches: framework/tools/check.sh, framework/tools/archcheck.awk, framework/.githooks/pre-commit, framework/.satt/reference/README.md, skills/saas-design-session/references/reference/README.md, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: write an accepted ADR with an `Exception:` line, leave it unstaged, and commit the code that breaks the rule → expected: the commit is refused / actual: it goes through, since the check read `adr/` from the working tree
+- Found in: Director-Driven-Development B93
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development B93
 
 ### T67 · The builder, the reviewer and the researcher are OpenClaw agents, and a doctor checks the setup and tests the model · done · M · agent
 - Touches: framework/.openclaw/setup.mjs (new), framework/.openclaw/doctor.mjs (new), framework/.openclaw/qualify.mjs (new), framework/.openclaw/openclaw.mjs (new), framework/.openclaw/plugin/core.js, framework/.satt/procedures/next-task.md, framework/.satt/procedures/refresh-model-sizing.md, framework/.satt/procedures/design.md, framework/.satt/rules.md, skills/saas-design-session/references/, project/AGENTS.md, tests/openclaw-scripts.mjs (new), selftest.sh, CHANGELOG.md, TASKS.md
