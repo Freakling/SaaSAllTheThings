@@ -2,6 +2,11 @@
 
 Each entry lists what changed. An entry that requires changes to an app's own files (AGENTS.md, TASKS.md, the PRD, `tools/check.cfg`) ends with **Upgrade steps**, which onboarding carries out during an upgrade.
 
+## Unreleased
+
+- **The doctor sees when OpenClaw uses less of a model than it has.** OpenClaw has two settings for the size of a model's context, `contextWindow` and `contextTokens`, and stops at the lower one. The doctor now names both numbers when they differ, and fails when the lower one is too small for the work.
+  - **Upgrade steps:** none. Run `node .openclaw/doctor.mjs` in a project that uses OpenClaw, to see whether this applies to you.
+
 ## 0.20.1 (2026-12-26)
 
 - **OpenClaw's model test no longer stops when a session hangs.** The session counts as one missed try, and the test goes on. A temporary folder that a program still uses is named, so that you can delete it later. Before, the test ended with an error and no result.
