@@ -4,9 +4,37 @@ This is SaaSAllTheThings' own work queue, for developing the framework itself. I
 
 Item format: `framework/.satt/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T71 · B22 · R1
+**Next IDs:** T71 · B26 · R1
 
 ## Queue
+
+### B25 · A few rare commands still get past the command guard · done · S · agent · low
+- Touches: framework/.claude/hooks/guard-commands.sh, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: give the guard `cd nowhere; rm -rf .` in the project's folder, `f() (rm notes.md); cd director; f`, or a force push as the text of an alias or piped into `xargs -0 bash -c` or `coproc bash` → expected: refused / actual: they pass; `gh api repos/a/b/merges` with a base and a head, and the GraphQL `mergeBranch` → expected: asked / actual: they pass
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development B113
+
+### B24 · The command guard refuses a plain push in a repository with many branches · done · S · agent · med
+- Touches: framework/.claude/hooks/guard-commands.sh, selftest.sh, CHANGELOG.md, TASKS.md
+- Repro: in a repository with 2000 branches, give the guard `git push origin topic a b c d` → expected: it passes, in well under a second / actual: after 6 to 8 seconds it's refused as too long to read in time
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development B116
+
+### B23 · Onboarding tells an OpenClaw agent to run a setup command its own guard refuses · done · XS · agent · low
+- Touches: ONBOARDING.md, CHANGELOG.md, TASKS.md
+- Repro: in a project whose OpenClaw plugin is installed, upgrade from an OpenClaw agent and follow ONBOARDING.md to the Apply step → expected: the agent asks the human to run `node .openclaw/setup.mjs --agent <id> --apply` / actual: the step told the agent to run it, and the plugin refuses it
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development B114
+
+### B22 · The doctor's model test crashes when Windows still holds its temporary folder · done · S · agent · med
+- Touches: framework/.openclaw/openclaw.mjs, framework/.openclaw/qualify.mjs, tests/openclaw-scripts.mjs, CHANGELOG.md, TASKS.md
+- Repro: on Windows, run `node .openclaw/doctor.mjs --model <model>` and let a session hang until the time limit → expected: it counts as a missed try and the test goes on / actual: the test stopped with `EPERM, Permission denied` and gave no result
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development B115
 
 ### T70 · Merging a pull request asks first · done · S · agent
 - Touches: framework/.claude/hooks/guard-commands.sh, framework/.satt/rules.md, README.md, selftest.sh, CHANGELOG.md, TASKS.md
