@@ -4,9 +4,16 @@ This is SaaSAllTheThings' own work queue, for developing the framework itself. I
 
 Item format: `framework/.satt/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T71 · B31 · R1
+**Next IDs:** T71 · B32 · R1
 
 ## Queue
+
+### B31 · The model test always fails when an OpenClaw agent starts it · done · S · agent · high
+- Touches: framework/.openclaw/qualify.mjs, framework/.openclaw/doctor.mjs, ONBOARDING.md, tests/openclaw-scripts.mjs, CHANGELOG.md, TASKS.md
+- Repro: on Windows, let an OpenClaw agent run `node .openclaw/doctor.mjs --models` → expected: each session that answered is judged, also when OpenClaw can't clean up after it, and when none can be judged the doctor says to run the test in a terminal / actual: "the test couldn't run: Agent exec cleanup failed: Agent runtime cleanup did not settle", though the model had answered
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development B122
 
 ### B30 · Onboarding doesn't check git's name and email before the first commit · done · XS · agent · low
 - Touches: ONBOARDING.md, CHANGELOG.md, TASKS.md

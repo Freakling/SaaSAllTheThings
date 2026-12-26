@@ -14,6 +14,8 @@ Each entry lists what changed. An entry that requires changes to an app's own fi
   - **Upgrade steps:** none.
 - **Onboarding asks for git's name and email before the first commit.** When git has none, it asks you which to use and sets them for this project only. Before, the commit you had approved failed first.
   - **Upgrade steps:** none.
+- **The model test also works when an OpenClaw agent runs it.** On Windows, OpenClaw can fail to clean up after a session that has answered, and reports that as an error. The test now judges the answer. If a test still can't run, the doctor says to run it in a terminal.
+  - **Upgrade steps:** none.
 
 ## 0.20.1 (2026-12-26)
 
