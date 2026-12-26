@@ -4,9 +4,16 @@ This is SaaSAllTheThings' own work queue, for developing the framework itself. I
 
 Item format: `framework/.satt/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T71 · B27 · R1
+**Next IDs:** T71 · B28 · R1
 
 ## Queue
+
+### B27 · The four OpenClaw agents have no display name, so OpenClaw shows them all as "Assistant" · done · S · agent · med
+- Touches: framework/.openclaw/setup.mjs, framework/.openclaw/doctor.mjs, tests/openclaw-scripts.mjs, CHANGELOG.md, TASKS.md
+- Repro: run `node .openclaw/setup.mjs --agent shop --apply` and open OpenClaw's agent menu → expected: the first has the project's name and the other three also their role, such as "Shop Builder", and a name the human gave stays / actual: four agents called "Assistant", because setup sets no `identity.name`
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development B118
 
 ### B26 · The OpenClaw doctor doesn't see a `contextTokens` limit below the model's context window · done · S · agent · med
 - Touches: framework/.openclaw/doctor.mjs, ONBOARDING.md, tests/openclaw-scripts.mjs, CHANGELOG.md, TASKS.md
