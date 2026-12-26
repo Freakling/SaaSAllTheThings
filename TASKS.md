@@ -4,9 +4,16 @@ This is SaaSAllTheThings' own work queue, for developing the framework itself. I
 
 Item format: `framework/.satt/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T71 · B28 · R1
+**Next IDs:** T71 · B29 · R1
 
 ## Queue
+
+### B28 · Onboarding turns the human's general OpenClaw agent into the project's agent · done · XS · agent · med
+- Touches: framework/.openclaw/setup.mjs, ONBOARDING.md, tests/openclaw-scripts.mjs, CHANGELOG.md, TASKS.md
+- Repro: run onboarding from OpenClaw's `main` agent, which the human also uses for other things → expected: it proposes a new id, such as the project's name, and no other agent changes / actual: it proposes `main`, and setup would tie that agent to the project's folder and turn off its memory search
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development B119
 
 ### B27 · The four OpenClaw agents have no display name, so OpenClaw shows them all as "Assistant" · done · S · agent · med
 - Touches: framework/.openclaw/setup.mjs, framework/.openclaw/doctor.mjs, tests/openclaw-scripts.mjs, CHANGELOG.md, TASKS.md
