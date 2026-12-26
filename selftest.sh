@@ -4645,6 +4645,14 @@ wait
 # in three readings starts git no more often than a push of one.
 asks_case ask "$_ak" 'git push origin topic a b c d v1'
 asks_case ask "$_ak" 'git push origin topic a b c d main'
+# B116: in a repository with many branches too, and in time.
+git clone -q "$_ak" "$_ak-many" >/dev/null 2>&1
+c="$(git -C "$_ak-many" rev-parse HEAD)"
+for ((many = 0; many < 2000; many++)); do printf 'create refs/heads/x%s %s\n' "$many" "$c"; done | git -C "$_ak-many" update-ref --stdin
+git -C "$_ak-many" pack-refs --all
+asks_case pass "$_ak-many" 'git push origin topic a b c d'
+asks_case ask "$_ak-many" 'git push origin topic a b c d v1'
+asks_case ask "$_ak-many" 'git push origin topic a b c d main'
 wait
 mkdir -p "$work/gitcount"
 printf '#!/usr/bin/env bash\necho x >> "%s/starts"\nexec "%s" "$@"\n' "$work/gitcount" "$(command -v git)" > "$work/gitcount/git"
