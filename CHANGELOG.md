@@ -2,6 +2,11 @@
 
 Each entry lists what changed. An entry that requires changes to an app's own files (AGENTS.md, TASKS.md, the PRD, `tools/check.cfg`) ends with **Upgrade steps**, which onboarding carries out during an upgrade.
 
+## Unreleased
+
+- **On Windows, OpenClaw agents are told which commands OpenClaw refuses, and what to write instead.** OpenClaw refuses two commands in one, pipes, PowerShell's own commands, and single quotes around round brackets, before you're asked. The agents now write commit messages in double quotes, and a hint about a command names one that works. Before, they were taught forms that OpenClaw refuses and spent time and context on trying others.
+  - **Upgrade steps:** In a project that uses OpenClaw, run `node .openclaw/setup.mjs --apply` and then `openclaw gateway restart`.
+
 ## 0.21.0 (2026-12-26)
 
 - **The doctor sees when OpenClaw uses less of a model than it has.** OpenClaw has two settings for the size of a model's context, `contextWindow` and `contextTokens`, and stops at the lower one. The doctor now names both numbers when they differ, and fails when the lower one is too small for the work.
