@@ -4,9 +4,16 @@ This is SaaSAllTheThings' own work queue, for developing the framework itself. I
 
 Item format: `framework/.satt/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T71 · B34 · R1
+**Next IDs:** T71 · B35 · R1
 
 ## Queue
+
+### B34 · A builder in OpenClaw can be cut off by a time limit · done · XS · agent · med
+- Touches: framework/.satt/procedures/next-task.md, framework/.openclaw/plugin/core.js, tests/openclaw-plugin.mjs, CHANGELOG.md, TASKS.md
+- Repro: in OpenClaw, let the project's agent start a builder for an item whose commands wait for the human's answer → expected: the builder works until it reports / actual: neither the procedure nor the plugin names a time limit, so the agent picks one, the waiting counts, and the builder is stopped with half-written files and no report
+- PRD: none
+- Stories: none
+- Source: Director-Driven-Development B125
 
 ### B33 · In OpenClaw on Windows, the agents are taught commands that OpenClaw refuses · done · S · agent · high
 - Touches: framework/.openclaw/plugin/core.js, framework/.claude/hooks/guard-commands.sh, tests/openclaw-plugin.mjs, CHANGELOG.md, TASKS.md
