@@ -4,9 +4,15 @@ This is SaaSAllTheThings' own work queue, for developing the framework itself. I
 
 Item format: `framework/.satt/tasks.md`. Queue order is priority; reorder by moving items.
 
-**Next IDs:** T71 · B35 · R1
+**Next IDs:** T71 · B36 · R1
 
 ## Queue
+
+### B35 · An approval typed in OpenClaw's own chat page is never recorded · done · S · agent · high
+- Touches: framework/.openclaw/plugin/core.js, tests/openclaw-plugin.mjs, CHANGELOG.md, TASKS.md
+- Repro: in OpenClaw's own chat page, have the project's agent register a record summary and type `ok S<n>` → expected: the approval is recorded, as `design.md` says / actual: the summary stays registered and nobody is told why, because the plugin asks for a sender and OpenClaw names none for its own chat page, only the device it has checked
+- PRD: (none)
+- Source: Director-Driven-Development B126
 
 ### B34 · A builder in OpenClaw can be cut off by a time limit · done · XS · agent · med
 - Touches: framework/.satt/procedures/next-task.md, framework/.openclaw/plugin/core.js, tests/openclaw-plugin.mjs, CHANGELOG.md, TASKS.md
