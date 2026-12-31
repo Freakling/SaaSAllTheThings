@@ -2,7 +2,7 @@
 
 Each entry lists what changed. An entry that requires changes to an app's own files (AGENTS.md, TASKS.md, the PRD, `tools/check.cfg`) ends with **Upgrade steps**, which onboarding carries out during an upgrade.
 
-## Unreleased
+## 0.21.3 (2026-12-31)
 
 - **OpenClaw with a local model: you're told when a long conversation may go silent.** OpenClaw summarises a conversation that gets long, and gives up when the model writes nothing for 180 seconds. A slow model on your own machine can need longer than that, and the agent then stops with no message in the chat. The setup and the doctor (`node .openclaw/doctor.mjs`) now say so when a model runs on your own computer or network and the limit is still that low.
   - **Raising the limit is your choice,** because OpenClaw has one such setting for all your agents. `node .openclaw/setup.mjs --summary-seconds 900` shows the change, and `--apply` with it makes the change.
